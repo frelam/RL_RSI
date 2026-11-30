@@ -17,5 +17,6 @@ from rsi.modules import (  # noqa: F401
     data_plan,
     datasets,
     metrics,
+    tool_rl_mixture,
     train_monitor,
 )

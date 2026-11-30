@@ -18,6 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from rsi.core.config import Config, load_config
+from rsi.core.registry import get
 from rsi.core.types import Defect, DefectReport
 from rsi.modules.tool_rl_mixture import ToolRLMixtureProvider
 
@@ -98,6 +99,12 @@ class _MixtureCase(unittest.TestCase):
                 }
             }
         ).section("data")
+
+
+class ProviderRegistryTest(unittest.TestCase):
+    def test_provider_is_registered_as_a_data_provider(self) -> None:
+        self.assertIs(get("data_provider", "tool_rl_mixture"), ToolRLMixtureProvider)
+        self.assertIs(get("data_provider", "mixture"), ToolRLMixtureProvider)
 
 
 @unittest.skipUnless(HAVE_PYARROW, "pyarrow is optional")

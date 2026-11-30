@@ -1,24 +1,29 @@
 # RSI outer loop driving the tool_rl agentic RL stack (fully-async verl).
 #
 #   cd <RSI checkout>
-#   PYTHONPATH=src python -m rsi run --config configs/tool_rl_agentic.yaml \
+#   rsi validate --config configs/tool_rl_agentic.yaml --offline --strict
+#   rsi run --config configs/tool_rl_agentic.yaml --env-file $HOME/.config/rsi/env \
 #       --model <hf base> --round 3 --run-id rsi-toolrl-<date> \
 #       --runs-dir <rsi runtime>/runs
+#   Add --detach to return immediately; the log lands in <runs-dir>/logs/<run-id>.log.
 #
-# Roles: RSI owns evaluation, diagnosis, mixture planning, acceptance and the
-# checkpoint registry.  tool_rl keeps the row schema, reward/env, pass@k gate and
-# the trainer.  The bridge scripts are versioned under agentic_data/rsi; the
-# deployment keeps its own copy next to the tool_rl repository.
+# Roles: RSI owns evaluation, diagnosis, mixture planning, acceptance, the
+# checkpoint registry and every lifecycle step (serve, wait, parse, export,
+# resume, analyse).  tool_rl keeps the row schema, reward/env, pass@k gate and
+# the trainer.  The deployment supplies three commands plus hardware settings:
+#   RSI_ROLLOUT_CMD   run pass@k rollouts against {base_url}; write progress
+#   RSI_TRAIN_CMD     launch one training round; may return immediately
+#   RSI_EXPORT_CMD    merge a verl checkpoint into an HF directory
 #
 # Every deployment path is an ${ENV:...} variable with a placeholder default, so
 # this file carries no host layout. Set them in the run env file, for example:
 #   RSI_BASE_MODEL=/path/to/hf_base      RSI_POOL_DIR=/path/to/tool_rl/pool
-#   RSI_EVAL_SCRIPT=.../rsi_eval_val.sh  RSI_TRAIN_DRIVER=.../rsi_train_driver.py
-#   RSI_EXPORT_SCRIPT=.../rsi_export.sh  RSI_VAL_CACHE=/path/to/cache/val
-#   RSI_TRAIN_MODEL=/path/to/hf_policy   RSI_PYTHON=/path/to/python
+#   RSI_ROLLOUT_CMD=.../run_rollouts.sh  RSI_TRAIN_CMD=.../train_round.sh
+#   RSI_EXPORT_CMD=.../export_hf.sh      RSI_VAL_CACHE=/path/to/cache/val
+#   RSI_SERVE_CMD=.../serve_checkpoint.sh RSI_HBM_PROBE=.../hbm_free.sh
 #
-# This config needs the deployment artifacts (pool parquet, HF base, bridge
-# scripts), so `rsi validate` only succeeds on the host that has them.
+# This config needs the deployment artifacts (pool parquet, HF base, commands),
+# so `rsi validate` only succeeds on the host that has them.
 include: [real.yaml]
 
 run:
@@ -28,20 +33,33 @@ checkpoint:
   initial:
     model_path: "${ENV:RSI_BASE_MODEL:/path/to/hf_base}"
     base_model: "agentic_base"
+    # Raw checkpoint the first training round resumes from (optional; the
+    # trainer gets it as {resume_path} and derives {target_step} from it).
+    metrics:
+      resume_path: "${ENV:RSI_BASE_RESUME:/path/to/verl/global_step_N}"
   keep_all: true
 
-# RSI does not manage the server: the benchmark command starts vLLM on the
-# checkpoint it is given and stops it afterwards (agentic_data/rsi/rsi_eval_val.sh).
+# RSI owns the serving lifecycle: launch on the checkpoint under test, wait for
+# /v1/models, and release the NPU memory configured by the stop probe.
 infer:
   type: vllm
   base_url: http://127.0.0.1:8300/v1
   model: rsi_eval
   follow_checkpoints: false
   launch:
-    enabled: false
+    enabled: true
+    port: 8300
+    startup_timeout_s: 3600
+    command: [bash, "${ENV:RSI_SERVE_CMD:/path/to/tool_rl/serve_checkpoint.sh}",
+              "{model_path}", "{model}", "{port}"]
+    # Exit code 0 means the memory is free again (e.g. npu-smi probe).
+    stop_probe:
+      command: [bash, "${ENV:RSI_HBM_PROBE:/path/to/tool_rl/hbm_free.sh}"]
+      interval_s: 15
+      timeout_s: 600
 
 # Judge backend for analyze.methods.llm_judge (OpenAI-compatible endpoint).
-# The key is never inlined: start_rsi_run.sh sources $HOME/.config/rsi/env.
+# The key is never inlined: the run env file exports it.
 llm:
   default_profile: judge
   profiles:
@@ -63,11 +81,20 @@ collect:
 benchmark:
   benchmarks:
     agentic_val:
-      type: jsonl_scores
-      command: [bash, "${ENV:RSI_EVAL_SCRIPT:/path/to/tool_rl/agentic_data/rsi/rsi_eval_val.sh}",
-                "{checkpoint_path}", "{output_dir}", "4",
-                "${ENV:RSI_POOL_DIR:/path/to/tool_rl/pool}/heldout.parquet",
-                "{checkpoint_id}"]
+      # The command only runs k rollouts per prompt against {base_url}; RSI turns
+      # its progress file into per-item scores (a missing rollout keeps the id
+      # and scores 0, so both checkpoints stay comparable).
+      type: rollout_scores
+      command: [bash, "${ENV:RSI_ROLLOUT_CMD:/path/to/tool_rl/run_rollouts.sh}",
+                "{checkpoint_path}", "{base_url}", "{model}", "{output_dir}", "{k}",
+                "{val_path}"]
+      val_path: "${ENV:RSI_POOL_DIR:/path/to/tool_rl/pool}/heldout.parquet"
+      progress_path: "{output_dir}/progress.jsonl"
+      # Set to "{output_dir}/rollouts.jsonl" to keep prompt/answer text for the judge.
+      dump_path: ""
+      k: 4
+      score: mean
+      max_chars: 4000
       scores_path: "{output_dir}/{checkpoint_id}/scores.jsonl"
       # The incumbent was already scored as the previous round's candidate; the
       # cache makes that evaluation free instead of burning 2 h of 16 NPUs.
@@ -91,7 +118,7 @@ analyze:
       min_severity: 0.05
       min_items: 30         # parallel_tool_calls has 6 val rows; keep it out
     # Second opinion from an LLM reading the worst cases (prompt + final answer,
-    # dumped by rsi_eval_val.sh when RSI_DUMP_ROLLOUTS=1). It can add a
+    # kept when benchmark.agentic_val.dump_path is set). It can add a
     # capability the absolute rule misses, but it is weighted below the rule at
     # merge time so a single loud judge cannot rewrite the plan.
     - name: llm_judge
@@ -137,26 +164,53 @@ train:
 
 trainer:
   type: command
-  command: ["${ENV:RSI_PYTHON:python3}",
-            "${ENV:RSI_TRAIN_DRIVER:/path/to/tool_rl/agentic_data/rsi/rsi_train_driver.py}",
-            --model-hf, "{model_path}",
-            --train, "{train_path}",
-            --out, "{output_dir}",
-            --work, "{work_dir}",
-            --round, "{round}",
-            --exp, "rsi-r{round}",
-            --versions, "16",
-            --n, "64",
-            --lr, "2e-6",
-            --max-turns, "24",
-            --max-tokens-per-turn, "4096"]
+  # One launcher command; RSI supplies the paths and the resume/target steps.
+  # Available templates: {model_path} {train_path} {output_dir} {work_dir}
+  # {round} {resume_path} {target_step} {resume_step} {seed} {run_dir}.
+  command: [bash, "${ENV:RSI_TRAIN_CMD:/path/to/tool_rl/train_round.sh}",
+            "{model_path}", "{train_path}", "{output_dir}", "{work_dir}",
+            "{round}", "{resume_path}", "{target_step}"]
   output_dir: "{work_dir}/ckpt"
   checkpoint_glob: "global_step_*"
+  # The launcher may detach the engine and return; the round ends when the
+  # target checkpoint (and verl's completion marker) appears.
+  detach: true
+  completion:
+    glob: "global_step_{target_step}"
+    marker: "{output_dir}/latest_checkpointed_iteration.txt"
+    marker_min: "{target_step}"
+    poll_s: 30
+    timeout_s: 172800
+  # {target_step} = the step inside {resume_path} + advance_steps; set
+  # RSI_BASE_RESUME (checkpoint.initial.metrics.resume_path) for the first round.
+  resume_step_regex: "global_step_(\\d+)"
+  advance_steps: 16
+  lifecycle:
+    # 0 = the trainer is still running; used to attach after an RSI restart.
+    alive_command: [pgrep, -f, "experiment_name=rsi-r{round}"]
+    stop_command: [bash, -c, "pkill -f 'experiment_name=rsi-r{round}' || true"]
+    max_attempts: 3
+    stall_s: 5400
+    startup_grace_s: 90
+    # 0 = the device memory is free again (e.g. npu-smi probe).
+    release_probe:
+      command: [bash, "${ENV:RSI_HBM_PROBE:/path/to/tool_rl/hbm_free.sh}"]
+      interval_s: 15
+      timeout_s: 600
+  # The launcher writes the trainer console log; RSI parses step/metric pairs.
+  metrics:
+    source: log
+    log_path: "{output_dir}/logs/rsi-r{round}.log"
+    step_regex: 'step:(\d+)'
+    log_regex: '([A-Za-z0-9_./@\-]+):([-+]?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?)'
   export:
-    command: [bash, "${ENV:RSI_EXPORT_SCRIPT:/path/to/tool_rl/agentic_data/rsi/rsi_export.sh}",
+    command: [bash, "${ENV:RSI_EXPORT_CMD:/path/to/tool_rl/export_hf.sh}",
               "{checkpoint_path}", "{export_dir}"]
     output_dir: "{work_dir}/hf"
     timeout_s: 1800
+    # Write rsi_source.json next to the HF view and hand {resume_path} to the
+    # next round.
+    sidecar: true
   metrics_path: "{work_dir}/metrics.jsonl"
   metric_aliases:
     entropy: ["actor/entropy", "actor/entropy_loss"]
@@ -172,7 +226,7 @@ validate:
   # k=4 on 1,075 fixed rows: SE(overall delta) ~= 0.006. 16-version rounds move
   # the true score by ~0.01, i.e. at the noise floor, so the per-round gate is
   # "not worse" plus the target/regression guards; the cumulative trend against
-  # the fixed base is measured with a paired bootstrap (rsi_compare.py).
+  # the fixed base is measured post-run with a paired bootstrap over shared ids.
   min_delta: 0.0
   target_min_delta: 0.0
   max_other_regression: 0.08

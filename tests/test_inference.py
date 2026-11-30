@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import tempfile
 import unittest
 
@@ -62,6 +63,64 @@ class VllmLaunchTests(unittest.TestCase):
                 ),
             )
             inference.stop()
+
+    def test_stop_probe_runs_after_a_managed_server_stops(self) -> None:
+        import pathlib
+
+        with tempfile.TemporaryDirectory() as td:
+            marker = pathlib.Path(td) / "released"
+            probe = (
+                "import pathlib\n"
+                f"pathlib.Path({str(marker)!r}).write_text('ok')\n"
+            )
+            inference = VLLMLocalInference(
+                FakeRuntime(td),
+                Config(
+                    {
+                        "base_url": "http://127.0.0.1:8000/v1",
+                        "model": "policy",
+                        "launch": {
+                            "enabled": True,
+                            "port": 8123,
+                            "stop_probe": {
+                                "command": [sys.executable, "-c", probe],
+                                "interval_s": 0.05,
+                                "timeout_s": 2,
+                            },
+                        },
+                    },
+                    config_dir=REPO_ROOT,
+                    repo_root=REPO_ROOT,
+                ),
+            )
+            inference._wait_released()
+            self.assertTrue(marker.is_file())
+
+    def test_stop_probe_is_skipped_without_a_running_server(self) -> None:
+        import pathlib
+
+        with tempfile.TemporaryDirectory() as td:
+            marker = pathlib.Path(td) / "released"
+            probe = (
+                "import pathlib\n"
+                f"pathlib.Path({str(marker)!r}).write_text('ok')\n"
+            )
+            inference = VLLMLocalInference(
+                FakeRuntime(td),
+                Config(
+                    {
+                        "base_url": "http://127.0.0.1:8000/v1",
+                        "launch": {
+                            "enabled": True,
+                            "stop_probe": {"command": [sys.executable, "-c", probe]},
+                        },
+                    },
+                    config_dir=REPO_ROOT,
+                    repo_root=REPO_ROOT,
+                ),
+            )
+            inference._stop_server()
+            self.assertFalse(marker.exists())
 
 
 if __name__ == "__main__":

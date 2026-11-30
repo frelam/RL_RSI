@@ -14,8 +14,8 @@ The design follows three principles:
 
 ## Package boundaries
 
-- `src/rsi/core/` contains types, interfaces, configuration, registry, runtime services, schema checks, and scoring.
-- `src/rsi/adapters/` integrates inference, language models, benchmarks, trainers, harnesses, and command execution.
+- `src/rsi/core/` contains types, interfaces, configuration, registry, runtime services, schema checks, scoring, and run-level score analysis (comparison, reporting, score-file discovery).
+- `src/rsi/adapters/` integrates inference, language models, benchmarks, trainers, harnesses, command execution, and shared poll probes.
 - `src/rsi/hubs/` stores versioned prompts, skills, and capability definitions.
 - `src/rsi/modules/` implements collection, analysis, data planning, filtering, mixing, building, monitoring, and feedback.
 - `src/rsi/loops/` composes reusable stages into the classical loop and persists loop state.
@@ -30,13 +30,15 @@ Each completed round is persisted in `state.json`. Stage artifacts, dataset mani
 
 ## Training and monitoring
 
-Trainer implementations call an observer with normalized metric records. `MonitorHub` runs the configured monitor plugins and stores findings. The trainer adapter owns backend-specific parsing and field mapping. The command trainer supports JSONL records and configurable metric aliases. See [training strategy](docs/training_strategy.md) and [metric-driven monitoring](docs/training_monitoring.md) for schedule rationale, signal interpretation, and plugin lifecycle.
+Trainer implementations call an observer with normalized metric records. `MonitorHub` runs the configured monitor plugins and stores findings. The trainer adapter owns backend-specific parsing and field mapping. The command trainer supports JSONL records, configurable metric aliases, and an optional detached lifecycle: it can wait for a completion artifact, attach to a running engine, restart stalled attempts, parse a console log into metric records, and run liveness/release probes between stages. See [training strategy](docs/training_strategy.md) and [metric-driven monitoring](docs/training_monitoring.md) for schedule rationale, signal interpretation, and plugin lifecycle.
 
 Critical findings can stop training. The supervisor can retry failed or unstable attempts with suggested overrides. Data feedback can rebuild a dataset with adjusted difficulty or reward weights. Recommendations remain attached to findings and run artifacts for audit.
 
 ## Configuration and extension
 
-Configuration supports built-in defaults, nested YAML, recursive includes, environment substitution, and dotted CLI overrides (`--variable key.path=value`). `--config` is optional: the packaged defaults are always applied first, and a config file only needs the keys it changes. Plugin specs accept registered names or import paths. Components receive their own configuration subtree and implement the interface in `src/rsi/core/interfaces.py`.
+Configuration supports built-in defaults, nested YAML, recursive includes, environment substitution, and dotted CLI overrides (`--variable key.path=value`). `--config` is optional: the packaged defaults are always applied first, and a config file only needs the keys it changes. Plugin specs accept registered names or import paths. Data providers use the same registry as every other pluggable component; `pipeline` remains the default. Components receive their own configuration subtree and implement the interface in `src/rsi/core/interfaces.py`.
+
+`rsi validate --strict` fails on config keys a component never reads, so a typo in a nested lifecycle or metrics section is caught before a long run. `rsi validate --offline` skips deployment artifact checks (pools, model files) so the same tree can be linted on any host.
 
 To add a trainer, implement `TrainerBackend.train()` and invoke its observer with normalized records. To add a metric parser, normalize backend records in the adapter before notifying the observer. To add an observe-action rule, implement `MonitorAlgorithm.observe(history)`, register it under the `monitor` category, and include it in `train.monitor.algorithms`. Rules can return `Finding` objects with severity, evidence, and suggested actions.
 
@@ -44,8 +46,12 @@ To add a trainer, implement `TrainerBackend.train()` and invoke its observer wit
 
 ```bash
 PYTHONPATH=src python -m rsi validate --config configs/default.yaml
+PYTHONPATH=src python -m rsi validate --config configs/real.yaml --offline --strict
 PYTHONPATH=src python -m rsi run --config configs/default.yaml --run-id demo --runs-dir runs
 PYTHONPATH=src python -m rsi inspect runs/demo --history
+PYTHONPATH=src python -m rsi report runs/demo
+PYTHONPATH=src python -m rsi compare base.jsonl candidate.jsonl
+PYTHONPATH=src python -m rsi final-check runs/demo
 PYTHONPATH=src python -m unittest discover -s tests -t .
 ```
 

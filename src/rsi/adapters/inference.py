@@ -9,7 +9,9 @@ from typing import Any
 
 from rsi.adapters.openai_http import api_key_from_config, normalize_base_url, openai_chat
 from rsi.adapters.llm import _substitute
+from rsi.adapters.probes import poll_command
 from rsi.adapters.templating import format_template
+from rsi.core.config import check_keys
 from rsi.core.errors import AdapterError
 from rsi.core.interfaces import InferenceBackend
 from rsi.core.registry import register
@@ -148,6 +150,25 @@ class VLLMLocalInference(OpenAICompatibleInference):
         self.port = self.launch_cfg.get_int("port", 8000)
         self.startup_timeout_s = self.launch_cfg.get_float("startup_timeout_s", 600.0)
         self.launch_env = self.launch_cfg.get_dict("env", {})
+        stop_probe = self.launch_cfg.section("stop_probe", required=False)
+        self.stop_probe_command = stop_probe.get("command", []) or []
+        self.stop_probe_interval_s = stop_probe.get_float("interval_s", 15.0)
+        self.stop_probe_timeout_s = stop_probe.get_float("timeout_s", 600.0)
+        strict = bool(getattr(self.runtime, "strict", False))
+        check_keys(
+            self.launch_cfg,
+            {"enabled", "port", "startup_timeout_s", "env", "command", "stop_probe"},
+            where="infer.launch",
+            logger=self.logger,
+            strict=strict,
+        )
+        check_keys(
+            stop_probe,
+            {"command", "interval_s", "timeout_s"},
+            where="infer.launch.stop_probe",
+            logger=self.logger,
+            strict=strict,
+        )
         self._proc = None
         self._log_handle = None
         self._served_model_path: str | None = None
@@ -236,18 +257,45 @@ class VLLMLocalInference(OpenAICompatibleInference):
         raise AdapterError(f"vLLM did not become healthy within {self.startup_timeout_s}s")
 
     def _stop_server(self) -> None:
-        if self._proc is not None and self._proc.poll() is None:
+        was_running = self._proc is not None and self._proc.poll() is None
+        if was_running:
             self._proc.terminate()
             try:
                 self._proc.wait(timeout=20)
             except Exception:  # noqa: BLE001
                 self._proc.kill()
         self._proc = None
+        if was_running:
+            self._wait_released()
         self._served_model_path = None
         self._served_checkpoint_id = None
         if self._log_handle is not None:
             self._log_handle.close()
             self._log_handle = None
+
+    def _wait_released(self) -> None:
+        """Poll the configured probe until the device/HBM is free again."""
+        if not self.stop_probe_command:
+            return
+        variables = {
+            "model_path": self._served_model_path or "",
+            "model": self.model,
+            "port": self.port,
+            "host": "127.0.0.1",
+        }
+        poll_command(
+            self.runtime.executor,
+            self.stop_probe_command,
+            variables,
+            cwd=self.runtime.run_dir,
+            interval_s=self.stop_probe_interval_s,
+            timeout_s=self.stop_probe_timeout_s,
+            label="vllm.stop_probe",
+            logger=self.logger,
+            timeout_message=(
+                f"vllm stop probe still busy after {self.stop_probe_timeout_s:.0f}s"
+            ),
+        )
 
     def close(self) -> None:
         self._stop_server()

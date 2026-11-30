@@ -38,6 +38,21 @@ class CheckpointTests(unittest.TestCase):
             self.assertEqual(reloaded.current().id, first.id)
             self.assertEqual(len(reloaded.list()), 3)
 
+    def test_initial_metrics_carry_the_resume_path(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            initial = Config(
+                {
+                    "model_path": "mock://base",
+                    "metrics": {"resume_path": "/verl/global_step_6"},
+                },
+                config_dir=REPO_ROOT,
+                repo_root=REPO_ROOT,
+            )
+            manager = CheckpointManager(Path(td), initial, lambda path: path)
+            self.assertEqual(
+                manager.current().metrics["resume_path"], "/verl/global_step_6"
+            )
+
     def test_reject_current_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             initial = Config({"model_path": "mock://base"}, config_dir=REPO_ROOT, repo_root=REPO_ROOT)

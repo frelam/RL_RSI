@@ -36,6 +36,7 @@ from typing import Any
 from rsi.adapters.verl_agentic_rl import capability_for
 from rsi.core.errors import ConfigError
 from rsi.core.jsonio import atomic_write_json, to_plain
+from rsi.core.registry import register
 from rsi.core.types import DataPlan, DataRequest, DatasetArtifact, DefectReport
 from rsi.modules.data_pipeline import DataPipelineResult
 
@@ -52,6 +53,8 @@ def _parquet() -> Any:
     return pa, pq
 
 
+@register("data_provider", "tool_rl_mixture")
+@register("data_provider", "mixture")
 class ToolRLMixtureProvider:
     """Rebuild the tool_rl training parquet with a defect-driven mixture."""
 
@@ -74,10 +77,11 @@ class ToolRLMixtureProvider:
 
     # ------------------------------------------------------------------ checks
     def validate(self) -> None:
-        for name in (self.train_name, self.val_name):
-            path = self.pool_dir / name
-            if not path.exists():
-                raise ConfigError(f"tool_rl mixture pool is missing {path}")
+        if not getattr(self.runtime, "offline", False):
+            for name in (self.train_name, self.val_name):
+                path = self.pool_dir / name
+                if not path.exists():
+                    raise ConfigError(f"tool_rl mixture pool is missing {path}")
         if not 0 <= self.boost <= 4:
             raise ConfigError("data.tool_rl_mixture.boost must be within [0, 4]")
 

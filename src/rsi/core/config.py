@@ -261,6 +261,31 @@ class Config:
 
 
 # ---------------------------------------------------------------------- loading
+def check_keys(
+    cfg: Any,
+    allowed: Iterable[str],
+    *,
+    where: str,
+    logger: Any = None,
+    strict: bool = False,
+) -> list[str]:
+    """Warn (or fail in strict mode) on config keys the component never reads.
+
+    A typo in a nested lifecycle/metrics section is otherwise silent: the round
+    waits for a completion signal that the typo disabled.
+    """
+    keys = set(cfg.keys()) if hasattr(cfg, "keys") else set(cfg)
+    unknown = sorted(keys - set(allowed))
+    if not unknown:
+        return []
+    message = f"{where}: unknown config keys: {', '.join(unknown)}"
+    if strict:
+        raise ConfigError(message)
+    if logger is not None:
+        logger.warning(message)
+    return unknown
+
+
 def default_config_path(start: str | Path | None = None) -> Path | None:
     """The config file used when ``--config`` is omitted.
 

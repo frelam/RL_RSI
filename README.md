@@ -32,9 +32,11 @@ rsi run --model /path/to/checkpoint --task reasoning --round 3 \
 
 Presets live in [configs/tasks.yaml](configs/tasks.yaml) (`/` or `,` combines them). `--config` is optional: the run uses `./configs/default.yaml` when present and the built-in defaults otherwise. Every setting has a default, so a config file only lists the keys it changes; `--variable key.path=value` overrides any of them.
 
+A finished run can be inspected without re-running it: `rsi report <run>`, `rsi final-check <run>` and `rsi compare <a.jsonl> <b.jsonl>`; `rsi score` re-runs the configured benchmark for one checkpoint. `rsi validate --offline --strict` lints a config on any host and rejects unknown keys.
+
 Before a real verl/vLLM run, check [the real-run checklist](docs/smoke_run.md#real-verl-checklist).
 
-For the `tool_rl` agentic stack, [configs/tool_rl_agentic.yaml](configs/tool_rl_agentic.yaml) wires per-item evaluation, mixture re-sampling and acceptance. See [the tool_rl bridge](docs/tool_rl_bridge.md).
+For the `tool_rl` agentic stack, [configs/tool_rl_agentic.yaml](configs/tool_rl_agentic.yaml) wires a whole round (serve, rollout scoring, training lifecycle, export/resume, mixture re-sampling and acceptance) from three deployment commands. See [the tool_rl bridge](docs/tool_rl_bridge.md).
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [configs/datasets.yaml](configs/datasets.yaml) for the dataset registry.
 

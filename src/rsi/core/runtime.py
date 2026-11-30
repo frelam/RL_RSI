@@ -266,7 +266,7 @@ class CheckpointManager:
             status="current",
             created_round=0,
             source_job=None,
-            metrics={},
+            metrics=dict(cfg.get_dict("metrics", {})),
             tags=["initial"],
             created_at=now_iso(),
         )
@@ -387,9 +387,13 @@ class Runtime:
         seed: int | None = None,
         quiet: bool = False,
         dry_run: bool = False,
+        offline: bool = False,
+        strict: bool = False,
     ) -> None:
         self.config = config
         self.run_id = run_id
+        self.offline = offline
+        self.strict = strict
         configured_root = str(config.get("paths.repo_root", "") or "")
         if configured_root:
             root = Path(configured_root).expanduser()
@@ -478,7 +482,8 @@ class Runtime:
 
         def factory() -> Any:
             cfg = self.config.section(f"benchmark.benchmarks.{name}")
-            return create("benchmark", cfg.as_dict(), self, cfg)
+            extra = {} if cfg.get("name", None) is not None else {"instance_name": str(name)}
+            return create("benchmark", cfg.as_dict(), self, cfg, **extra)
 
         return self._cached(key, factory)
 

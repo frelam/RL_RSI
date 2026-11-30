@@ -92,6 +92,10 @@ class FakeRuntime:
         self._inference = None
         self._harness = None
         self._llm = None
+        from rsi.core.runtime import ArtifactStore, CommandExecutor
+
+        self.artifacts = ArtifactStore(self.run_dir)
+        self.executor = CommandExecutor(self.run_dir)
 
     def path(self, value: str | Path) -> Path:
         path = Path(str(value)).expanduser()

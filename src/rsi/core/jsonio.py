@@ -103,6 +103,30 @@ def read_jsonl(path: str | Path) -> list[Any]:
     return rows
 
 
+def read_dict_lines(path: str | Path) -> list[dict[str, Any]]:
+    """Tolerant JSONL reader for files external processes write.
+
+    A crashed writer can leave a half line, so invalid or non-mapping rows are
+    skipped instead of aborting the caller.
+    """
+    path = Path(path)
+    if not path.exists():
+        return []
+    rows: list[dict[str, Any]] = []
+    with path.open("r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict):
+                rows.append(row)
+    return rows
+
+
 def deep_merge(base: Any, override: Any) -> Any:
     """Recursively merge mappings; lists and scalars from override win."""
     if isinstance(base, dict) and isinstance(override, dict):

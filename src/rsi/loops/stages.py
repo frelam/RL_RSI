@@ -217,12 +217,11 @@ class DataStage(Stage):
     def __init__(self, runtime: Any, cfg: Any) -> None:
         super().__init__(runtime, cfg)
         self.provider: Any = None
-        if str(cfg.get("provider", "pipeline")) in {"tool_rl_mixture", "mixture"}:
-            # tool_rl keeps its own row schema and reward/env; only the mixture
-            # is re-planned here (see modules/tool_rl_mixture.py).
-            from rsi.modules.tool_rl_mixture import ToolRLMixtureProvider
-
-            self.provider = ToolRLMixtureProvider(runtime, cfg)
+        provider = cfg.get("provider", "pipeline")
+        if isinstance(provider, dict) or str(provider) not in {"", "pipeline"}:
+            # Any registered provider (or import path) can replace the pipeline;
+            # the default path stays unchanged.
+            self.provider = runtime.build("data_provider", provider, cfg)
         self.pipeline: Any = DataPipeline(runtime) if self.provider is None else None
 
     def validate(self) -> None:
@@ -431,6 +430,7 @@ class TrainStage(Stage):
             "train_status": result.status, "train_steps": result.num_steps,
             "best_step": result.best_step, "dataset_id": dataset.dataset_id,
             "findings": len(findings),
+            "resume_path": result.metadata.get("resume_path"),
         }
         if result.best_metric:
             metrics["train_best"] = result.best_metric.get("metrics", {})

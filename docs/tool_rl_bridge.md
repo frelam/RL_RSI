@@ -1,15 +1,16 @@
 # tool_rl bridge
 
-[configs/tool_rl_agentic.yaml](../configs/tool_rl_agentic.yaml) runs the RSI outer loop around the `tool_rl` agentic RL stack (fully-async verl). RSI owns evaluation, diagnosis, mixture planning, acceptance and the checkpoint registry; `tool_rl` keeps its row schema, reward and environment, pass@k gate and trainer.
+[configs/tool_rl_agentic.yaml](../configs/tool_rl_agentic.yaml) runs the RSI outer loop around the `tool_rl` agentic RL stack (fully-async verl). RSI owns evaluation, diagnosis, mixture planning, acceptance, the checkpoint registry and the whole lifecycle (serve, wait, parse, export, resume, analyse); `tool_rl` keeps its row schema, reward and environment, pass@k gate and trainer.
 
 ## Evaluation
 
-`benchmark.type: jsonl_scores` runs one external evaluation command per checkpoint and reads its scores file instead of an aggregate report. The command starts serving, scores the fixed validation set through the real agent loop, and stops the server again; it receives the checkpoint path, an output directory and the checkpoint id.
+`benchmark.type: rollout_scores` runs one rollout command per checkpoint. The command only drives the agent loop against `{base_url}` and appends one row per prompt to `progress.jsonl` (`{"task_id": ..., "scores": [...], "n_solve": ...}`); RSI owns the server lifecycle and converts the progress file into per-item scores.
 
-- The scores file holds one row per validation item, so the incumbent and the candidate are compared on identical item ids.
-- A validation item scores 0 when its rollout crashed, instead of disappearing from the report and making two reports incomparable.
-- Rollout text is optional in the scores file. When the evaluator dumps it, the LLM judge can read failing cases.
-- `cache_dir` keys the report by the checkpoint's model path, so the incumbent is not scored twice in the same run. The cached report is re-scoped to the asking round and keeps the rollout text.
+- The command gets `{checkpoint_path}`, `{base_url}`, `{model}`, `{output_dir}`, `{k}` and `{val_path}`. RSI starts vLLM on the checkpoint under test, waits for `/v1/models`, and releases memory with `infer.launch.stop_probe` afterwards.
+- RSI emits one row per validation item. A prompt whose rollout crashed scores 0 instead of disappearing, so the incumbent and the candidate are compared on identical item ids.
+- `score: mean` averages the k rollouts; `score: pass_rate` measures the share of rollouts above `pass_threshold`.
+- `dump_path` (the rollout dump) is optional. When set, the prompt and final answer travel with the scores and the LLM judge can read failing cases.
+- `cache_dir` keys the report by the checkpoint's model path and the rollout count, so the incumbent is not scored twice at the same `k`.
 - `min_capability_items` drops capabilities with too few items. A small group flips by 0.17 on a single rollout, and gating acceptance on it would reject good candidates at random.
 
 ## Data
@@ -29,28 +30,34 @@ The absolute `capability_gap` rule flags every capability below `absolute_thresh
 
 ## Acceptance
 
-Per-round validation is "not worse" with target and regression guards, because a 16-version round moves the true score by about the noise floor. The cumulative improvement is measured separately with a paired bootstrap:
+Per-round validation is "not worse" with target and regression guards, because a 16-version round moves the true score by about the noise floor.
 
-- `rsi_compare.py` compares any two score files over their shared item ids: overall delta with a confidence interval plus per-capability deltas.
-- `finish_check.sh` re-scores the base checkpoint at the candidates' k, then `rsi_final_check.py` prints the cumulative verdict over paired items.
-- `rsi_report.py` prints the per-round table from `state.json`.
+Cumulative improvement is a post-run step over the per-item score files, which is why they keep one stable row per item id:
 
-## Bridge scripts
+- `rsi report <run>` prints the per-round table and the checkpoint registry.
+- `rsi compare <base.jsonl> <candidate.jsonl>` gives the overall delta with a paired-bootstrap confidence interval plus per-capability deltas.
+- `rsi final-check <run>` pairs the best checkpoint with the base. If the base was never scored at the candidates' k, `rsi score <run> --checkpoint ckpt_v000 --round 0` re-scores it first. Without a run, `rsi score --config <cfg> --model <path>` scores an ad-hoc checkpoint.
 
-[agentic_data/rsi](../agentic_data/rsi) is the reference copy of the scripts the config invokes. The deployment keeps its own copy next to the `tool_rl` repository.
+## Deployment commands
 
-The config and the scripts carry no host paths. Each one is an environment variable with a placeholder default, set in the run env file:
+Only three stack-specific commands remain; everything else is RSI. The config carries no host paths: every command and path is an `${ENV:...}` variable with a placeholder default, set by `rsi run --env-file`.
 
-- `RSI_BASE_MODEL` (prepared HF base), `RSI_POOL_DIR` (gated pool), `RSI_VAL_CACHE` (evaluation cache).
-- `RSI_EVAL_SCRIPT`, `RSI_TRAIN_DRIVER`, `RSI_EXPORT_SCRIPT`: the three bridge entry points.
-- `RSI_TRAIN_MODEL` (HF policy the trainer starts from), `RSI_PYTHON` (interpreter), `RSI_RUNTIME_ROOT` (run root), `RSI_ENV_FILE`.
+- `RSI_ROLLOUT_CMD`: run k rollouts per validation prompt against `{base_url}` and append `{"task_id", "scores"}` rows to `{progress_path}`. It must not start or stop the server.
+- `RSI_TRAIN_CMD`: launch one training round with `{model_path}`, `{train_path}`, `{output_dir}`, `{work_dir}`, `{round}`, `{resume_path}` and `{target_step}`. The launcher may detach and return; RSI waits for `completion.glob` (plus verl's `latest_checkpointed_iteration.txt` marker), attaches to a surviving engine via `alive_command`, restarts stalled runs up to `max_attempts`, parses the console log into metrics, and runs `release_probe` before evaluation.
+- `RSI_EXPORT_CMD`: merge the raw checkpoint (`{checkpoint_path}`) into `{export_dir}`. With `export.sidecar: true`, RSI writes `rsi_source.json` and passes the raw path to the next round as `{resume_path}`; `{resume_step}` and `{target_step}` are derived from it.
 
-`VERL_REPO` must point at the verl checkout, and `RSI_POOL_DIR` also runs the deployment check in `tests/test_tool_rl_bridge.py`.
+Hardware and environment live next to them:
 
-- `rsi_eval_val.sh` serves one HF checkpoint, scores the validation set through the agent loop, and reclaims HBM afterwards.
-- `rsi_scores.py` turns the rollout progress file into the per-item scores file.
-- `rsi_export.sh` merges a verl checkpoint into an HF directory and records which verl checkpoint the next round resumes from.
-- `rsi_train_driver.py` blocks until the round's final checkpoint is committed, converts the console log into metric records, and drains HBM before evaluation starts.
-- `rsi_setup_base.sh` prepares the initial HF policy; `start_rsi_run.sh` starts or resumes a run detached from the shell.
+- `RSI_BASE_MODEL` / `RSI_BASE_RESUME`: the HF base and the raw checkpoint the first round resumes from.
+- `RSI_POOL_DIR` (gated pool), `RSI_VAL_CACHE` (evaluation cache), `RSI_HBM_PROBE` (exit 0 when device memory is free).
+- `infer.launch.port` / `startup_timeout_s`, `trainer.gpu_count`, `trainer.timeout_s`, `benchmark.agentic_val.timeout_s`.
 
-The config needs these artifacts, so `rsi validate` succeeds only on the host that has the pool, the HF base and the scripts.
+`RSI_POOL_DIR` also runs the deployment check in `tests/test_tool_rl_bridge.py`. The config needs these artifacts, so `rsi validate` succeeds only on the host that has the pool, the HF base and the commands. Use `rsi validate --offline --strict` to lint the tree anywhere: the offline pass skips artifact checks and the strict pass fails on keys a component never reads.
+
+## Configuration keys
+
+`benchmark.agentic_val` (`rollout_scores`): `command`, `val_path`, `progress_path`, `dump_path`, `k`, `score` (`mean`/`pass_rate`), `max_chars`, `scores_path`, `cache_dir`, `pass_threshold`, `min_capability_items`, `timeout_s`.
+
+`trainer`: `command`, `output_dir`, `checkpoint_glob`, `detach`, `completion.{glob,marker,marker_min,poll_s,timeout_s}`, `resume_step_regex`, `advance_steps`, `lifecycle.{alive_command,stop_command,max_attempts,stall_s,startup_grace_s,release_probe}`, `metrics.{source,log_path,step_regex,log_regex}`, `export.{command,output_dir,timeout_s,sidecar}`, `metric_aliases`, `poll_interval_s`, `timeout_s`, `gpu_count`.
+
+`infer.launch`: `enabled`, `port`, `startup_timeout_s`, `command`, `env`, `stop_probe.{command,interval_s,timeout_s}`.

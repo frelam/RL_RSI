@@ -1,16 +1,23 @@
 from __future__ import annotations
 
-import json
 import math
-import re
 import time
 from pathlib import Path
 from typing import Any
 
 from rsi.adapters.templating import format_template
+from rsi.core.config import check_keys
 from rsi.core.errors import AdapterError
 from rsi.core.interfaces import BenchmarkBackend
-from rsi.core.jsonio import atomic_write_json, now_iso, read_json, read_jsonl, stable_hash
+from rsi.core.jsonio import (
+    atomic_write_json,
+    now_iso,
+    read_dict_lines,
+    read_json,
+    read_jsonl,
+    stable_hash,
+    write_jsonl,
+)
 from rsi.core.registry import register
 from rsi.core.scoring import pass_at_k, score_text
 from rsi.core.types import (
@@ -352,6 +359,21 @@ class JsonlScoresBenchmark(BenchmarkBackend):
     previous round's candidate).
     """
 
+    allowed_keys = {
+        "type",
+        "name",
+        "command",
+        "scores_path",
+        "timeout_s",
+        "pass_threshold",
+        "min_capability_items",
+        "primary_metric",
+        "env",
+        "capability_map",
+        "cache_dir",
+        "cache_tag",
+    }
+
     def __init__(self, runtime: Any, cfg: Any, **params: Any) -> None:
         super().__init__(runtime, cfg, **params)
         self.name = str(self.params.get("instance_name") or self.cfg.get("name", "jsonl_scores"))
@@ -365,10 +387,19 @@ class JsonlScoresBenchmark(BenchmarkBackend):
         self.primary_metric = str(self.cfg.get("primary_metric", "mean_score"))
         self.env = self.cfg.get_dict("env", {})
         self.capability_map = self.cfg.get_dict("capability_map", {})
+        #: Extra cache-key part so two backends never share a report file.
+        self.cache_tag = str(self.cfg.get("cache_tag", "") or "")
         cache_dir = str(self.cfg.get("cache_dir", "") or "")
         self.cache_dir = Path(runtime.path(cache_dir)) if cache_dir else None
         if self.cache_dir is not None:
             self.cache_dir.mkdir(parents=True, exist_ok=True)
+        check_keys(
+            self.cfg,
+            self.allowed_keys,
+            where=f"benchmark.{self.name}",
+            logger=self.logger,
+            strict=bool(getattr(self.runtime, "strict", False)),
+        )
 
     def evaluate(self, checkpoint: Checkpoint, round_no: int) -> BenchmarkReport:
         cached = self._load_cache(checkpoint, round_no)
@@ -405,32 +436,50 @@ class JsonlScoresBenchmark(BenchmarkBackend):
         for index, row in enumerate(read_jsonl(scores_path)):
             if not isinstance(row, dict):
                 continue
-            item_id = str(row.get("item_id") or row.get("id") or f"item-{index}")
-            score = row.get("score")
-            if not isinstance(score, (int, float)) or isinstance(score, bool):
+            item = self._item_from_row(row, index)
+            if item is None:
                 continue
-            capability = self._capability(row)
-            # Optional rollout text (the LLM judge needs it; a plain scores file
-            # leaves both empty and the judge only sees ids and scores).
             prompt = str(row.get("prompt") or "")[:4000]
             if prompt:
-                prompts[item_id] = prompt
-            items.append(
-                ItemResult(
-                    item_id=item_id,
-                    capability=capability,
-                    subcapability=str(row.get("source") or row.get("subcapability") or ""),
-                    score=max(0.0, min(1.0, float(score))),
-                    passed=float(score) >= self.pass_threshold,
-                    response=str(row.get("response") or "")[:4000],
-                    expected=row.get("expected"),
-                    num_samples=int(row.get("num_samples") or 1),
-                    error=row.get("error"),
-                    metadata={"task_type": row.get("task_type", "")},
-                )
-            )
+                prompts[item.item_id] = prompt
+            items.append(item)
+        return self._finalize_items(
+            items,
+            started,
+            checkpoint,
+            round_no,
+            {"scores_path": str(scores_path), "model_path": checkpoint.model_path, "prompts": prompts},
+        )
+
+    def _item_from_row(self, row: dict[str, Any], index: int) -> ItemResult | None:
+        item_id = str(row.get("item_id") or row.get("id") or f"item-{index}")
+        score = row.get("score")
+        if not isinstance(score, (int, float)) or isinstance(score, bool):
+            return None
+        return ItemResult(
+            item_id=item_id,
+            capability=self._capability(row),
+            subcapability=str(row.get("source") or row.get("subcapability") or ""),
+            score=max(0.0, min(1.0, float(score))),
+            passed=float(score) >= self.pass_threshold,
+            response=str(row.get("response") or "")[:4000],
+            expected=row.get("expected"),
+            num_samples=int(row.get("num_samples") or 1),
+            error=row.get("error"),
+            metadata={"task_type": row.get("task_type", "")},
+        )
+
+    def _finalize_items(
+        self,
+        items: list[ItemResult],
+        started: str,
+        checkpoint: Checkpoint,
+        round_no: int,
+        metadata: dict[str, Any],
+    ) -> BenchmarkReport:
         if not items:
-            raise AdapterError(f"{self.name} produced no numeric scores ({scores_path})")
+            where = metadata.get("scores_path") or metadata.get("progress_path") or ""
+            raise AdapterError(f"{self.name} produced no numeric scores ({where})")
         if self.min_capability_items > 0:
             # A 6-row capability flips 0.17 on one rollout; gating on it would
             # reject good candidates at random. Keep the large groups only.
@@ -457,11 +506,7 @@ class JsonlScoresBenchmark(BenchmarkBackend):
             started_at=started,
             finished_at=now_iso(),
             capability_coverage=sorted(cap_scores),
-            metadata={
-                "scores_path": str(scores_path),
-                "model_path": checkpoint.model_path,
-                "prompts": prompts,
-            },
+            metadata=metadata,
         )
         self._save_cache(checkpoint, report)
         return report
@@ -481,7 +526,11 @@ class JsonlScoresBenchmark(BenchmarkBackend):
     def _cache_path(self, checkpoint: Checkpoint) -> Path | None:
         if self.cache_dir is None:
             return None
-        return self.cache_dir / f"{stable_hash(checkpoint.model_path, length=16)}.json"
+        if self.cache_tag:
+            digest = stable_hash(checkpoint.model_path, self.cache_tag, length=16)
+        else:
+            digest = stable_hash(checkpoint.model_path, length=16)
+        return self.cache_dir / f"{digest}.json"
 
     def _load_cache(self, checkpoint: Checkpoint, round_no: int) -> BenchmarkReport | None:
         path = self._cache_path(checkpoint)
@@ -521,6 +570,235 @@ class JsonlScoresBenchmark(BenchmarkBackend):
         if path is None:
             return
         atomic_write_json(path, report)
+
+
+@register("benchmark", "rollout_scores")
+class RolloutScoresBenchmark(JsonlScoresBenchmark):
+    """Score a fixed validation set from rollout progress written by a command.
+
+    The command only runs rollouts against ``{base_url}``; RSI maps every
+    validation item id to a score (a missing rollout keeps the id and scores 0,
+    so the incumbent and the candidate stay comparable) and writes the
+    normalized per-item scores file.
+
+    Config adds to ``jsonl_scores``:
+
+    - ``val_path``: parquet or JSONL validation rows (``extra_info.task_id``).
+    - ``progress_path``: one JSON row per scored prompt, default
+      ``{output_dir}/progress.jsonl``; rows carry ``task_id`` and ``scores``.
+    - ``dump_path``: optional rollout dump with prompt/answer text.
+    - ``k``: rollouts per prompt (default 1); ``score``: ``mean`` (default) or
+      ``pass_rate``.
+    """
+
+    allowed_keys = set(JsonlScoresBenchmark.allowed_keys) | {
+        "val_path",
+        "progress_path",
+        "dump_path",
+        "k",
+        "score",
+        "max_chars",
+    }
+
+    def __init__(self, runtime: Any, cfg: Any, **params: Any) -> None:
+        super().__init__(runtime, cfg, **params)
+        self.val_path_template = str(self.cfg.get("val_path", "") or "")
+        if not self.val_path_template:
+            raise AdapterError("rollout_scores benchmark requires 'val_path'")
+        self.progress_path_template = str(
+            self.cfg.get("progress_path", "{output_dir}/progress.jsonl")
+        )
+        self.dump_path_template = str(self.cfg.get("dump_path", "") or "")
+        self.k = max(1, self.cfg.get_int("k", 1))
+        self.score_kind = str(self.cfg.get("score", "mean") or "mean")
+        if self.score_kind not in {"mean", "pass_rate"}:
+            raise AdapterError("rollout_scores 'score' must be 'mean' or 'pass_rate'")
+        self.max_chars = max(1, self.cfg.get_int("max_chars", 4000))
+        configured_scores = self.cfg.get("scores_path", None)
+        self.scores_path_template = (
+            str(configured_scores)
+            if configured_scores
+            else "{output_dir}/{checkpoint_id}/scores.jsonl"
+        )
+        #: Keep rollouts at a different k from reusing a jsonl_scores report.
+        self.cache_tag = str(self.cfg.get("cache_tag", "") or f"rollout_scores:k={self.k}")
+
+    def evaluate(self, checkpoint: Checkpoint, round_no: int) -> BenchmarkReport:
+        cached = self._load_cache(checkpoint, round_no)
+        if cached is not None:
+            self.logger.info("benchmark %s: reusing cached scores for %s", self.name, checkpoint.id)
+            return cached
+        endpoint = self.runtime.inference().ensure(checkpoint)
+        output_dir = self.runtime.artifacts.stage_dir(round_no, "collect") / f"bench-{self.name}"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        variables: dict[str, Any] = {
+            "base_url": endpoint.base_url,
+            "model": endpoint.model,
+            "checkpoint_path": checkpoint.model_path,
+            "checkpoint_id": checkpoint.id,
+            "output_dir": str(output_dir),
+            "round": round_no,
+            "seed": self.runtime.seed,
+            "k": self.k,
+        }
+        variables["val_path"] = format_template(self.val_path_template, variables)
+        variables["progress_path"] = format_template(self.progress_path_template, variables)
+        variables["dump_path"] = (
+            format_template(self.dump_path_template, variables) if self.dump_path_template else ""
+        )
+        command = format_template(self.command, variables)
+        started = now_iso()
+        self.runtime.executor.run(
+            command,
+            cwd=self.runtime.run_dir,
+            env=format_template(self.env, variables),
+            timeout=self.timeout_s,
+            label=f"benchmark.{self.name}",
+            check=True,
+        )
+        val_path = Path(variables["val_path"])
+        progress_path = Path(variables["progress_path"])
+        val_rows = self._load_val_rows(val_path)
+        if not val_rows:
+            raise AdapterError(f"{self.name}: no validation rows in {val_path}")
+        progress = self._load_progress(progress_path)
+        if not progress:
+            raise AdapterError(f"{self.name} wrote no progress rows to {progress_path}")
+        dump = self._load_dump(Path(variables["dump_path"]) if variables["dump_path"] else None)
+
+        rows: list[dict[str, Any]] = []
+        items: list[ItemResult] = []
+        prompts: dict[str, str] = {}
+        missing = 0
+        for index, val_row in enumerate(val_rows):
+            extra = val_row.get("extra_info") if isinstance(val_row.get("extra_info"), dict) else {}
+            item_id = str(
+                val_row.get("item_id") or val_row.get("task_id") or extra.get("task_id") or ""
+            )
+            if not item_id:
+                continue
+            hit = progress.get(item_id) or {}
+            scores = [
+                float(value)
+                for value in (hit.get("scores") or [])
+                if isinstance(value, (int, float)) and not isinstance(value, bool)
+            ]
+            if scores:
+                if self.score_kind == "pass_rate":
+                    score = sum(1 for value in scores if value >= self.pass_threshold) / len(scores)
+                else:
+                    score = sum(scores) / len(scores)
+            else:
+                score = 0.0
+                missing += 1
+            row: dict[str, Any] = {
+                "item_id": item_id,
+                "task_type": str(extra.get("task_type") or val_row.get("task_type") or ""),
+                "source": str(extra.get("source") or val_row.get("source") or ""),
+                "score": round(score, 6),
+                "num_samples": len(scores) or self.k,
+                "n_solve": (hit or {}).get("n_solve", 0),
+            }
+            record = dump.get(item_id)
+            if record is not None:
+                prompt = self._prompt_text(record)
+                response = self._response_text(record)
+                if prompt:
+                    row["prompt"] = prompt
+                if response:
+                    row["response"] = response
+            row["capability"] = self._capability(row)
+            if row.get("prompt"):
+                prompts[item_id] = str(row["prompt"])
+            rows.append(row)
+            item = self._item_from_row(row, index)
+            if item is not None:
+                items.append(item)
+        if rows and missing == len(rows):
+            raise AdapterError(
+                f"{self.name}: no progress row matched a validation item id ({progress_path})"
+            )
+        if missing:
+            self.logger.warning(
+                "benchmark %s: %d/%d validation items had no rollout (scored 0)",
+                self.name,
+                missing,
+                len(rows),
+            )
+        scores_path = Path(format_template(self.scores_path_template, variables))
+        scores_path.parent.mkdir(parents=True, exist_ok=True)
+        write_jsonl(scores_path, rows)
+        return self._finalize_items(
+            items,
+            started,
+            checkpoint,
+            round_no,
+            {
+                "scores_path": str(scores_path),
+                "progress_path": str(progress_path),
+                "model_path": checkpoint.model_path,
+                "prompts": prompts,
+                "missing": missing,
+            },
+        )
+
+    def _load_val_rows(self, path: Path) -> list[dict[str, Any]]:
+        if not path.is_file():
+            raise AdapterError(f"rollout_scores val_path not found: {path}")
+        if path.suffix.lower() == ".parquet":
+            try:
+                import pyarrow.parquet as pq
+            except ImportError as exc:  # pragma: no cover - depends on the install
+                raise AdapterError(
+                    "pyarrow is required to read a parquet val_path; install pyarrow or use JSONL"
+                ) from exc
+            try:
+                return [row for row in pq.read_table(path).to_pylist() if isinstance(row, dict)]
+            except Exception as exc:  # noqa: BLE001 - surface the file name
+                raise AdapterError(f"cannot read val parquet {path}: {exc}") from exc
+        return read_dict_lines(path)
+
+    def _load_progress(self, path: Path) -> dict[str, dict[str, Any]]:
+        if not path.is_file():
+            raise AdapterError(f"rollout_scores command wrote no progress file: {path}")
+        rows: dict[str, dict[str, Any]] = {}
+        for row in read_dict_lines(path):
+            key = str(row.get("task_id") or row.get("item_id") or "")
+            if key:
+                rows[key] = row
+        return rows
+
+    def _load_dump(self, path: Path | None) -> dict[str, dict[str, Any]]:
+        records: dict[str, dict[str, Any]] = {}
+        if path is None or not path.is_file():
+            return records
+        for row in read_dict_lines(path):
+            key = str(row.get("task_id") or row.get("item_id") or "")
+            if key and key not in records:
+                records[key] = row
+        return records
+
+    def _prompt_text(self, record: dict[str, Any]) -> str:
+        messages = record.get("prompt")
+        if not isinstance(messages, list):
+            return ""
+        parts = [
+            str(message.get("content") or "")
+            for message in messages
+            if isinstance(message, dict) and message.get("role") == "user"
+        ]
+        return "\n".join(parts)[: self.max_chars]
+
+    def _response_text(self, record: dict[str, Any]) -> str:
+        text = record.get("final_answer")
+        if not text:
+            turns = record.get("turns")
+            if isinstance(turns, list):
+                for turn in reversed(turns):
+                    if isinstance(turn, dict) and turn.get("assistant"):
+                        text = turn.get("assistant")
+                        break
+        return str(text or "")[: self.max_chars]
 
 
 def _extract_score(value: Any) -> float | None:
