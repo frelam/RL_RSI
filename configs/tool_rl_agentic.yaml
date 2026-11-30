@@ -1,0 +1,199 @@
+# RSI outer loop driving the tool_rl agentic RL stack (fully-async verl).
+#
+#   cd <RSI checkout>
+#   PYTHONPATH=src python -m rsi run --config configs/tool_rl_agentic.yaml \
+#       --model <hf base> --round 3 --run-id rsi-toolrl-<date> \
+#       --runs-dir <rsi runtime>/runs
+#
+# Roles: RSI owns evaluation, diagnosis, mixture planning, acceptance and the
+# checkpoint registry.  tool_rl keeps the row schema, reward/env, pass@k gate and
+# the trainer.  The bridge scripts are versioned under agentic_data/rsi; the
+# deployment keeps its own copy next to the tool_rl repository.
+#
+# Every deployment path is an ${ENV:...} variable with a placeholder default, so
+# this file carries no host layout. Set them in the run env file, for example:
+#   RSI_BASE_MODEL=/path/to/hf_base      RSI_POOL_DIR=/path/to/tool_rl/pool
+#   RSI_EVAL_SCRIPT=.../rsi_eval_val.sh  RSI_TRAIN_DRIVER=.../rsi_train_driver.py
+#   RSI_EXPORT_SCRIPT=.../rsi_export.sh  RSI_VAL_CACHE=/path/to/cache/val
+#   RSI_TRAIN_MODEL=/path/to/hf_policy   RSI_PYTHON=/path/to/python
+#
+# This config needs the deployment artifacts (pool parquet, HF base, bridge
+# scripts), so `rsi validate` only succeeds on the host that has them.
+include: [real.yaml]
+
+run:
+  id: rsi-toolrl
+
+checkpoint:
+  initial:
+    model_path: "${ENV:RSI_BASE_MODEL:/path/to/hf_base}"
+    base_model: "agentic_base"
+  keep_all: true
+
+# RSI does not manage the server: the benchmark command starts vLLM on the
+# checkpoint it is given and stops it afterwards (agentic_data/rsi/rsi_eval_val.sh).
+infer:
+  type: vllm
+  base_url: http://127.0.0.1:8300/v1
+  model: rsi_eval
+  follow_checkpoints: false
+  launch:
+    enabled: false
+
+# Judge backend for analyze.methods.llm_judge (OpenAI-compatible endpoint).
+# The key is never inlined: start_rsi_run.sh sources $HOME/.config/rsi/env.
+llm:
+  default_profile: judge
+  profiles:
+    judge:
+      type: openai
+      base_url: "${ENV:RSI_JUDGE_BASE_URL:https://api.deepseek.com/v1}"
+      model: "${ENV:RSI_JUDGE_MODEL:deepseek-flash}"
+      api_key_env: DEEPSEEK_API_KEY
+      json_mode: true
+      timeout_s: 180
+      max_retries: 3
+
+collect:
+  benchmark:
+    names: [agentic_val]
+  rollout:
+    enabled: false
+
+benchmark:
+  benchmarks:
+    agentic_val:
+      type: jsonl_scores
+      command: [bash, "${ENV:RSI_EVAL_SCRIPT:/path/to/tool_rl/agentic_data/rsi/rsi_eval_val.sh}",
+                "{checkpoint_path}", "{output_dir}", "4",
+                "${ENV:RSI_POOL_DIR:/path/to/tool_rl/pool}/heldout.parquet",
+                "{checkpoint_id}"]
+      scores_path: "{output_dir}/{checkpoint_id}/scores.jsonl"
+      # The incumbent was already scored as the previous round's candidate; the
+      # cache makes that evaluation free instead of burning 2 h of 16 NPUs.
+      cache_dir: "${ENV:RSI_VAL_CACHE:/path/to/cache/val}"
+      pass_threshold: 0.9
+      # parallel_tool_calls (6 val rows) / interleaved_user_turns (28) flip too
+      # much on a single rollout; they stay out of the acceptance gate.
+      min_capability_items: 30
+      timeout_s: 14400
+
+analyze:
+  methods:
+    - name: capability_gap
+      type: rule
+      # Absolute target: every capability should clear 0.85. The relative
+      # "overall - margin" rule only ever flagged clarify+math and, with the
+      # incumbent at 0.823 overall, could not flag the next weakest group.
+      baseline: absolute
+      absolute_threshold: 0.85
+      min_gap: 0.02
+      min_severity: 0.05
+      min_items: 30         # parallel_tool_calls has 6 val rows; keep it out
+    # Second opinion from an LLM reading the worst cases (prompt + final answer,
+    # dumped by rsi_eval_val.sh when RSI_DUMP_ROLLOUTS=1). It can add a
+    # capability the absolute rule misses, but it is weighted below the rule at
+    # merge time so a single loud judge cannot rewrite the plan.
+    - name: llm_judge
+      type: llm_judge
+      prompt: badcase_analysis
+      profile: judge
+      votes: 1
+      top_n: 2              # per capability (stratify), not global
+      max_cases: 12
+      max_score: 0.75
+      min_confidence: 0.3
+      # flash answers in ~1-2k tokens; the cap is only a guard so a chatty
+      # model cannot truncate its own JSON mid-object.
+      max_tokens: 16384
+      stratify: capability
+  merge:
+    weights: {rule: 1.0, llm_judge: 0.7}
+    min_confidence: 0.3
+  require_defects: false
+
+data:
+  enabled: true
+  provider: tool_rl_mixture
+  plan:
+    # clarify (stateful_abstain, 89 rows) is stuck at 0.48 across two rounds of
+    # 24% mixture share -- it needs a reward/prompt fix, not more data. Keep it
+    # out of the defect scope so the mix is spent on math/search instead.
+    scope: [agentic.single_turn_tool_call, agentic.multi_turn_stateful_tool_use,
+            agentic.search_qa, agentic.math_code_reasoning,
+            agentic.multi_domain_state_ops, agentic.tool_irrelevance]
+  tool_rl_mixture:
+    pool_dir: "${ENV:RSI_POOL_DIR:/path/to/tool_rl/pool}"
+    total_rows: 1962
+    boost: 0.8              # weight multiplier = 1 + boost * severity
+    max_boost: 2.0
+    min_rows: 24
+    seed: 1234
+
+train:
+  release_inference: false
+  feedback:
+    max_replans: 0
+
+trainer:
+  type: command
+  command: ["${ENV:RSI_PYTHON:python3}",
+            "${ENV:RSI_TRAIN_DRIVER:/path/to/tool_rl/agentic_data/rsi/rsi_train_driver.py}",
+            --model-hf, "{model_path}",
+            --train, "{train_path}",
+            --out, "{output_dir}",
+            --work, "{work_dir}",
+            --round, "{round}",
+            --exp, "rsi-r{round}",
+            --versions, "16",
+            --n, "64",
+            --lr, "2e-6",
+            --max-turns, "24",
+            --max-tokens-per-turn, "4096"]
+  output_dir: "{work_dir}/ckpt"
+  checkpoint_glob: "global_step_*"
+  export:
+    command: [bash, "${ENV:RSI_EXPORT_SCRIPT:/path/to/tool_rl/agentic_data/rsi/rsi_export.sh}",
+              "{checkpoint_path}", "{export_dir}"]
+    output_dir: "{work_dir}/hf"
+    timeout_s: 1800
+  metrics_path: "{work_dir}/metrics.jsonl"
+  metric_aliases:
+    entropy: ["actor/entropy", "actor/entropy_loss"]
+    grad_norm: ["actor/grad_norm"]
+    kl: ["actor/ppo_kl", "actor/kl"]
+  poll_interval_s: 30
+  timeout_s: 172800
+  gpu_count: 16
+
+validate:
+  mode: benchmark
+  metric: mean_score
+  # k=4 on 1,075 fixed rows: SE(overall delta) ~= 0.006. 16-version rounds move
+  # the true score by ~0.01, i.e. at the noise floor, so the per-round gate is
+  # "not worse" plus the target/regression guards; the cumulative trend against
+  # the fixed base is measured with a paired bootstrap (rsi_compare.py).
+  min_delta: 0.0
+  target_min_delta: 0.0
+  max_other_regression: 0.08
+  allow_regression: false
+  benchmark:
+    names: [agentic_val]
+
+opd:
+  enabled: false
+
+deploy:
+  enabled: false
+
+stop:
+  combine: any
+  policies:
+    - type: max_rounds
+      max_rounds: 3
+    - type: plateau
+      patience: 3
+      min_delta: 0.002
+    - type: budget
+      max_wall_hours: 120
+      max_gpu_hours: 0

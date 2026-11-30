@@ -216,10 +216,20 @@ class DataStage(Stage):
 
     def __init__(self, runtime: Any, cfg: Any) -> None:
         super().__init__(runtime, cfg)
-        self.pipeline = DataPipeline(runtime)
+        self.provider: Any = None
+        if str(cfg.get("provider", "pipeline")) in {"tool_rl_mixture", "mixture"}:
+            # tool_rl keeps its own row schema and reward/env; only the mixture
+            # is re-planned here (see modules/tool_rl_mixture.py).
+            from rsi.modules.tool_rl_mixture import ToolRLMixtureProvider
+
+            self.provider = ToolRLMixtureProvider(runtime, cfg)
+        self.pipeline: Any = DataPipeline(runtime) if self.provider is None else None
 
     def validate(self) -> None:
-        self.pipeline.validate()
+        if self.provider is not None:
+            self.provider.validate()
+        else:
+            self.pipeline.validate()
 
     def run(self, ctx: LoopContext) -> StageResult:
         started = time.time()
@@ -230,13 +240,22 @@ class DataStage(Stage):
         if defects is None:
             return StageResult("skipped", "no defect report", duration_s=0.0)
         feedback = ctx.state.history[-1].get("train", {}).get("strategy_feedback", {}) if ctx.state.history else {}
-        result = self.pipeline.run(
-            ctx.round, defects, collect, ctx.state, checkpoint=ctx.memory["checkpoint"],
-            difficulty_shift=feedback.get("difficulty_shifts", {}),
-            reward_multiplier=float(feedback.get("reward_multiplier", 1.0)),
-        )
+        if self.provider is not None:
+            result = self.provider.run(
+                ctx.round, defects, collect, ctx.state,
+                checkpoint=ctx.memory["checkpoint"],
+                difficulty_shift=feedback.get("difficulty_shifts", {}),
+                reward_multiplier=float(feedback.get("reward_multiplier", 1.0)),
+            )
+        else:
+            result = self.pipeline.run(
+                ctx.round, defects, collect, ctx.state, checkpoint=ctx.memory["checkpoint"],
+                difficulty_shift=feedback.get("difficulty_shifts", {}),
+                reward_multiplier=float(feedback.get("reward_multiplier", 1.0)),
+            )
         ctx.memory["data"] = result
-        ctx.memory["data_pipeline"] = self.pipeline
+        if self.pipeline is not None:
+            ctx.memory["data_pipeline"] = self.pipeline
         ctx.memory["dataset"] = result.dataset
         dataset = result.dataset
         summary = (

@@ -10,7 +10,7 @@ from typing import Any
 from rsi.adapters.templating import format_template
 from rsi.core.errors import AdapterError
 from rsi.core.interfaces import BenchmarkBackend
-from rsi.core.jsonio import now_iso, read_json, read_jsonl
+from rsi.core.jsonio import atomic_write_json, now_iso, read_json, read_jsonl, stable_hash
 from rsi.core.registry import register
 from rsi.core.scoring import pass_at_k, score_text
 from rsi.core.types import (
@@ -332,6 +332,195 @@ class EvalScopeBenchmark(BenchmarkBackend):
             capability_coverage=sorted({item.capability for item in items}),
             metadata={"results_path": str(output_path)},
         )
+
+
+@register("benchmark", "jsonl_scores")
+class JsonlScoresBenchmark(BenchmarkBackend):
+    """Evaluate with an external command that writes one scored row per task.
+
+    Unlike :class:`EvalScopeBenchmark` (one item per aggregate) this keeps the
+    per-task rows, so validation can compare the incumbent and the candidate on
+    the exact same item ids and aggregate with item weighting. The command gets
+    ``{base_url}``, ``{model}``, ``{checkpoint_path}``, ``{output_dir}``,
+    ``{round}`` and ``{seed}``; it must write the JSONL named by ``scores_path``
+    with ``item_id`` and ``score`` per line (``task_type``/``source`` optional,
+    used to resolve the RSI capability).
+
+    ``cache_dir`` makes repeated evaluations of the same checkpoint free: the
+    file name is the hash of ``checkpoint.model_path``, which is stable across
+    rounds and processes (useful when the incumbent was already measured as the
+    previous round's candidate).
+    """
+
+    def __init__(self, runtime: Any, cfg: Any, **params: Any) -> None:
+        super().__init__(runtime, cfg, **params)
+        self.name = str(self.params.get("instance_name") or self.cfg.get("name", "jsonl_scores"))
+        self.command = self.cfg.get("command")
+        if not self.command:
+            raise AdapterError("jsonl_scores benchmark requires 'command'")
+        self.scores_path_template = str(self.cfg.get("scores_path", "{output_dir}/scores.jsonl"))
+        self.timeout_s = self.cfg.get_float("timeout_s", 14400.0)
+        self.pass_threshold = self.cfg.get_float("pass_threshold", 0.9)
+        self.min_capability_items = self.cfg.get_int("min_capability_items", 0)
+        self.primary_metric = str(self.cfg.get("primary_metric", "mean_score"))
+        self.env = self.cfg.get_dict("env", {})
+        self.capability_map = self.cfg.get_dict("capability_map", {})
+        cache_dir = str(self.cfg.get("cache_dir", "") or "")
+        self.cache_dir = Path(runtime.path(cache_dir)) if cache_dir else None
+        if self.cache_dir is not None:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+
+    def evaluate(self, checkpoint: Checkpoint, round_no: int) -> BenchmarkReport:
+        cached = self._load_cache(checkpoint, round_no)
+        if cached is not None:
+            self.logger.info("benchmark %s: reusing cached scores for %s", self.name, checkpoint.id)
+            return cached
+        endpoint = self.runtime.inference().ensure(checkpoint)
+        output_dir = self.runtime.artifacts.stage_dir(round_no, "collect") / f"bench-{self.name}"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        variables = {
+            "base_url": endpoint.base_url,
+            "model": endpoint.model,
+            "checkpoint_path": checkpoint.model_path,
+            "checkpoint_id": checkpoint.id,
+            "output_dir": str(output_dir),
+            "round": round_no,
+            "seed": self.runtime.seed,
+        }
+        command = format_template(self.command, variables)
+        started = now_iso()
+        self.runtime.executor.run(
+            command,
+            cwd=self.runtime.run_dir,
+            env=format_template(self.env, variables),
+            timeout=self.timeout_s,
+            label=f"benchmark.{self.name}",
+            check=True,
+        )
+        scores_path = Path(format_template(self.scores_path_template, variables))
+        if not scores_path.exists():
+            raise AdapterError(f"{self.name} did not write scores to {scores_path}")
+        items: list[ItemResult] = []
+        prompts: dict[str, str] = {}
+        for index, row in enumerate(read_jsonl(scores_path)):
+            if not isinstance(row, dict):
+                continue
+            item_id = str(row.get("item_id") or row.get("id") or f"item-{index}")
+            score = row.get("score")
+            if not isinstance(score, (int, float)) or isinstance(score, bool):
+                continue
+            capability = self._capability(row)
+            # Optional rollout text (the LLM judge needs it; a plain scores file
+            # leaves both empty and the judge only sees ids and scores).
+            prompt = str(row.get("prompt") or "")[:4000]
+            if prompt:
+                prompts[item_id] = prompt
+            items.append(
+                ItemResult(
+                    item_id=item_id,
+                    capability=capability,
+                    subcapability=str(row.get("source") or row.get("subcapability") or ""),
+                    score=max(0.0, min(1.0, float(score))),
+                    passed=float(score) >= self.pass_threshold,
+                    response=str(row.get("response") or "")[:4000],
+                    expected=row.get("expected"),
+                    num_samples=int(row.get("num_samples") or 1),
+                    error=row.get("error"),
+                    metadata={"task_type": row.get("task_type", "")},
+                )
+            )
+        if not items:
+            raise AdapterError(f"{self.name} produced no numeric scores ({scores_path})")
+        if self.min_capability_items > 0:
+            # A 6-row capability flips 0.17 on one rollout; gating on it would
+            # reject good candidates at random. Keep the large groups only.
+            counts: dict[str, int] = {}
+            for item in items:
+                counts[item.capability] = counts.get(item.capability, 0) + 1
+            dropped = {name for name, count in counts.items() if count < self.min_capability_items}
+            if dropped:
+                self.logger.info("benchmark %s: skipping thin capabilities %s", self.name, sorted(dropped))
+                items = [item for item in items if item.capability not in dropped]
+        cap_scores, sub_scores, aggregates = aggregate_items(
+            items, samples_per_item=max(1, int(items[0].num_samples)), pass_k=1
+        )
+        report = BenchmarkReport(
+            benchmark=self.name,
+            checkpoint_id=checkpoint.id,
+            round=round_no,
+            items=items,
+            capabilities=cap_scores,
+            subcapabilities=sub_scores,
+            aggregates=aggregates,
+            num_items=len(items),
+            primary_metric=self.primary_metric,
+            started_at=started,
+            finished_at=now_iso(),
+            capability_coverage=sorted(cap_scores),
+            metadata={
+                "scores_path": str(scores_path),
+                "model_path": checkpoint.model_path,
+                "prompts": prompts,
+            },
+        )
+        self._save_cache(checkpoint, report)
+        return report
+
+    def _capability(self, row: dict[str, Any]) -> str:
+        if row.get("capability"):
+            return str(self.capability_map.get(str(row["capability"]), row["capability"]))
+        task_type = str(row.get("task_type") or "")
+        source = str(row.get("source") or "")
+        try:
+            from rsi.adapters.verl_agentic_rl import capability_for
+
+            return capability_for(source, task_type)
+        except Exception:  # noqa: BLE001 - unknown rows still count as one group
+            return self.capability_map.get(task_type, f"agentic.unknown.{task_type or 'none'}")
+
+    def _cache_path(self, checkpoint: Checkpoint) -> Path | None:
+        if self.cache_dir is None:
+            return None
+        return self.cache_dir / f"{stable_hash(checkpoint.model_path, length=16)}.json"
+
+    def _load_cache(self, checkpoint: Checkpoint, round_no: int) -> BenchmarkReport | None:
+        path = self._cache_path(checkpoint)
+        if path is None or not path.exists():
+            return None
+        try:
+            raw = read_json(path)
+            items = [ItemResult(**row) for row in raw["items"]]
+        except Exception:  # noqa: BLE001 - a corrupt cache is a miss
+            return None
+        cached_metadata = raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {}
+        return BenchmarkReport(
+            benchmark=self.name,
+            checkpoint_id=checkpoint.id,
+            round=round_no,
+            items=items,
+            capabilities=dict(raw.get("capabilities") or {}),
+            subcapabilities=dict(raw.get("subcapabilities") or {}),
+            aggregates=dict(raw.get("aggregates") or {}),
+            num_items=len(items),
+            primary_metric=self.primary_metric,
+            started_at=raw.get("started_at", ""),
+            finished_at=raw.get("finished_at", ""),
+            capability_coverage=list(raw.get("capability_coverage") or []),
+            # Keep the rollout text: the LLM judge reads it, and a cached
+            # incumbent would otherwise look like a scores file with no prompts.
+            metadata={
+                "cached": True,
+                "model_path": checkpoint.model_path,
+                "scores_path": cached_metadata.get("scores_path", ""),
+                "prompts": dict(cached_metadata.get("prompts") or {}),
+            },
+        )
+
+    def _save_cache(self, checkpoint: Checkpoint, report: BenchmarkReport) -> None:
+        path = self._cache_path(checkpoint)
+        if path is None:
+            return
+        atomic_write_json(path, report)
 
 
 def _extract_score(value: Any) -> float | None:

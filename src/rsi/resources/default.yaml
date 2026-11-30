@@ -163,6 +163,21 @@ data:
   enabled: true
   save_intermediate: false
   max_generated: 256
+  # Where the round's dataset comes from. `pipeline` generates/filters rows and
+  # materializes them through the builder. `tool_rl_mixture` keeps an existing
+  # tool_rl parquet pool untouched and only re-samples its mixture by capability
+  # (see data.tool_rl_mixture below).
+  provider: pipeline
+  # tool_rl_mixture options. The pool keeps tool_rl's own row schema and
+  # reward/env; only the ratio changes, and sampling is with replacement when a
+  # capability is asked for more rows than it has.
+  # tool_rl_mixture:
+  #   pool_dir: /path/to/verl_pool     # train.parquet + heldout.parquet
+  #   total_rows: 0                    # 0 = keep the pool size
+  #   boost: 0.8                       # weight multiplier = 1 + boost*severity
+  #   max_boost: 2.0
+  #   min_rows: 16                     # never starve a capability
+  #   output_dir: ""                   # default: <run_dir>/data/round-N
   # Chapter-2 data strategy: task preset -> defect-adjusted target distribution
   # -> dataset optimization -> review/rework -> materialized mix. Disabled by
   # default; the defect-request planner below remains the default path.

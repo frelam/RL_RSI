@@ -17,6 +17,63 @@ from rsi.core.types import (
 from rsi.modules.metrics import worst_items
 
 
+_DESCRIPTION_ALIASES = ("defect", "reason", "issue", "finding", "problem")
+
+
+def _normalise_payload(payload: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Fold the key names models actually emit onto the prompt's schema.
+
+    Some judges answer with ``"defect"`` where the schema says
+    ``"description"``; rejecting the whole vote over a rename wastes the call.
+    """
+
+    if not isinstance(payload, dict):
+        return payload
+    defects = payload.get("defects") or payload.get("findings")
+    if not isinstance(defects, list):
+        return payload
+    for item in defects:
+        if not isinstance(item, dict) or item.get("description"):
+            continue
+        for alias in _DESCRIPTION_ALIASES:
+            if item.get(alias):
+                item["description"] = str(item[alias])
+                break
+    return payload
+
+
+def select_worst_cases(
+    reports: list[Any],
+    catalog: Any,
+    *,
+    top_n: int,
+    max_score: float,
+    stratify: str = "global",
+    max_cases: int = 24,
+) -> list[dict[str, Any]]:
+    """Cases the LLM judge sees.
+
+    ``global`` keeps the upstream behaviour (the lowest scores overall).
+    ``capability`` first takes up to ``top_n`` rows per capability and then
+    keeps the ``max_cases`` worst overall: on a 1k-row val set a global top-N is
+    usually N rows from the single weakest capability, so the judge never sees
+    the others. Item prompt/response come from the benchmark adapter; a scores
+    file without rollout text yields empty strings.
+    """
+
+    if stratify != "capability":
+        return worst_items(reports, catalog, top_n, max_score)
+    rows = worst_items(reports, catalog, 10**9, max_score)
+    per_capability: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        per_capability.setdefault(str(row.get("capability") or ""), []).append(row)
+    picked: list[dict[str, Any]] = []
+    for capability in sorted(per_capability):
+        picked.extend(per_capability[capability][:top_n])
+    picked.sort(key=lambda row: float(row.get("score", 1.0)))
+    return picked[: max(max_cases, top_n)]
+
+
 def _clamp(value: Any, default: float) -> float:
     try:
         return max(0.0, min(1.0, float(value)))
@@ -92,6 +149,8 @@ class LLMJudgeAnalyzer(AnalyzerBackend):
         self.min_vote_ratio = self.cfg.get_float("min_vote_ratio", 0.5)
         self.top_n = self.cfg.get_int("top_n", 8)
         self.max_score = self.cfg.get_float("max_score", 0.75)
+        self.stratify = str(self.cfg.get("stratify", "global"))
+        self.max_cases = self.cfg.get_int("max_cases", 24)
         self.temperature = self.cfg.get_float("temperature", 0.0)
         self.max_tokens = self.cfg.get_int("max_tokens", 2048)
         self.min_confidence = self.cfg.get_float("min_confidence", 0.25)
@@ -102,7 +161,14 @@ class LLMJudgeAnalyzer(AnalyzerBackend):
         round_no: int,
         baseline: dict[str, float],
     ) -> DefectReport:
-        cases = worst_items(collect.reports, self.runtime.catalog, self.top_n, self.max_score)
+        cases = select_worst_cases(
+            collect.reports,
+            self.runtime.catalog,
+            top_n=self.top_n,
+            max_score=self.max_score,
+            stratify=self.stratify,
+            max_cases=self.max_cases,
+        )
         capabilities = [
             {
                 "capability": score.capability,
@@ -160,6 +226,7 @@ class LLMJudgeAnalyzer(AnalyzerBackend):
             if payload is None:
                 errors.append(f"{profile}: response was not JSON")
                 continue
+            payload = _normalise_payload(payload)
             schema_errors = validate_json(payload, rendered.schema) if rendered.schema else []
             if schema_errors:
                 errors.append(f"{profile}: {schema_errors[0]}")
@@ -187,6 +254,10 @@ class LLMJudgeAnalyzer(AnalyzerBackend):
                 "votes": self.votes,
                 "valid_votes": len(votes),
                 "errors": errors,
+                "cases_by_capability": {
+                    name: sum(1 for case in cases if case.get("capability") == name)
+                    for name in sorted({str(case.get("capability") or "") for case in cases})
+                },
             },
         )
 

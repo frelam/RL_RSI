@@ -26,7 +26,10 @@ template: |
   5. Prefer 1-5 high-signal defects over a long list.
   6. suggested_data.kind is one of: text, agentic, knowledge, rollout.
 
-  Return {"defects": [ ... ]} only.
+  Return {"defects": [ ... ]} only, using exactly these keys per defect:
+  {"capability": "...", "severity": 0.0, "confidence": 0.0,
+   "description": "...", "evidence": ["..."], "suggested_data": {"kind": "agentic"}}.
+  The free-text summary must be under "description" (not "defect"/"reason").
 schema:
   type: object
   required: [defects]

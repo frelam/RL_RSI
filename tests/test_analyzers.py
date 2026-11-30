@@ -9,7 +9,7 @@ from rsi.core.config import Config
 from rsi.core.errors import ConfigError
 from rsi.core.types import BenchmarkReport, CollectResult, ItemResult
 from rsi.modules.analyze_coverage import MissingCapabilityAnalyzer, load_reference, reference_at
-from rsi.modules.analyze_llm import LLMJudgeAnalyzer
+from rsi.modules.analyze_llm import LLMJudgeAnalyzer, _normalise_payload, select_worst_cases
 from rsi.modules.analyze_merge import DefectMerger
 from rsi.modules.analyze_rule import RuleCapabilityAnalyzer
 from rsi.modules.analyze_trajectory import TrajectoryAbilityAnalyzer
@@ -134,6 +134,47 @@ class AnalyzerTests(unittest.TestCase):
             self.assertEqual(defect.source, "llm_judge")
             self.assertAlmostEqual(defect.severity, 0.6)
             self.assertGreaterEqual(defect.confidence, 0.7)
+
+    def test_llm_judge_can_stratify_worst_cases_by_capability(self) -> None:
+        """Global top-N hides every other capability behind the weakest one."""
+        with tempfile.TemporaryDirectory() as td:
+            runtime = FakeRuntime(td)
+            collect = build_collect(runtime, td)
+            cases = select_worst_cases(
+                collect.reports,
+                runtime.catalog,
+                top_n=2,
+                max_score=0.5,
+                stratify="capability",
+                max_cases=24,
+            )
+            self.assertEqual(len(cases), 4)  # 2 code.debugging + 2 long_context
+            self.assertEqual(len({case["capability"] for case in cases}), 2)
+            global_cases = select_worst_cases(
+                collect.reports, runtime.catalog, top_n=2, max_score=0.5
+            )
+            self.assertEqual(len(global_cases), 2)
+            self.assertEqual(len({case["capability"] for case in global_cases}), 1)  # upstream
+
+    def test_llm_judge_normalises_description_aliases(self) -> None:
+        """Models answer with 'defect'/'reason'; the schema wants 'description'."""
+        payload = {
+            "defects": [
+                {"capability": "math.reasoning", "severity": 0.5, "confidence": 0.6,
+                 "defect": "off by one in the final step"},
+                {"capability": "code.debugging", "severity": 0.4, "confidence": 0.5,
+                 "reason": "ignores the failing test"},
+                {"capability": "long_context.retrieval", "severity": 0.3,
+                 "confidence": 0.4, "description": "kept"},
+            ]
+        }
+        normalised = _normalise_payload(payload) or {}
+        defects = normalised.get("defects") or []
+        descriptions = [item["description"] for item in defects]
+        self.assertEqual(
+            descriptions,
+            ["off by one in the final step", "ignores the failing test", "kept"],
+        )
 
     def test_merge_corroborates_sources(self) -> None:
         with tempfile.TemporaryDirectory() as td:

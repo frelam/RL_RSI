@@ -34,6 +34,8 @@ Presets live in [configs/tasks.yaml](configs/tasks.yaml) (`/` or `,` combines th
 
 Before a real verl/vLLM run, check [the real-run checklist](docs/smoke_run.md#real-verl-checklist).
 
+For the `tool_rl` agentic stack, [configs/tool_rl_agentic.yaml](configs/tool_rl_agentic.yaml) wires per-item evaluation, mixture re-sampling and acceptance. See [the tool_rl bridge](docs/tool_rl_bridge.md).
+
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [configs/datasets.yaml](configs/datasets.yaml) for the dataset registry.
 
 **A classical Loop** (May support other loop Orchestration):
