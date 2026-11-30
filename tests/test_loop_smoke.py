@@ -17,9 +17,12 @@ from tests.helpers import REPO_ROOT
 
 
 def _write_config(td: str, name: str, extra: str) -> Path:
-    """A config that extends configs/default.yaml (absolute include)."""
+    """A config that extends the packaged mock defaults (absolute include)."""
     path = Path(td) / name
-    path.write_text(f"include: [{(REPO_ROOT / 'configs' / 'default.yaml').as_posix()}]\n{extra}", encoding="utf-8")
+    path.write_text(
+        f"include: [{(REPO_ROOT / 'src' / 'rsi' / 'resources' / 'default.yaml').as_posix()}]\n{extra}",
+        encoding="utf-8",
+    )
     return path
 
 
@@ -83,6 +86,141 @@ class LoopSmokeTests(unittest.TestCase):
             self.assertEqual(state["status"], "stopped")
             self.assertIn("max_rounds", state["stop_reason"])
             self.assertEqual(read_json(run_dir / "run.json")["seed"], 11)
+
+    def test_spaced_override_syntax(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            config = _write_config(td, "spaced.yaml", "")
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                code = main(
+                    [
+                        "run",
+                        "--config",
+                        str(config),
+                        "--run-id",
+                        "spaced",
+                        "--runs-dir",
+                        td,
+                        "--quiet",
+                        "stop.policies",
+                        "=",
+                        "[{type: max_rounds, max_rounds: 1}]",
+                        "--variable",
+                        "run.seed",
+                        "=",
+                        "13",
+                        "--variable",
+                        "trainer.steps= 5",
+                    ]
+                )
+            self.assertEqual(code, 0, msg=stdout.getvalue() + stderr.getvalue())
+            run_dir = Path(td) / "spaced"
+            state = read_json(run_dir / "state.json")
+            self.assertEqual(state["round"], 1)
+            self.assertEqual(state["status"], "stopped")
+            self.assertEqual(read_json(run_dir / "run.json")["seed"], 13)
+
+    def test_config_and_model_aliases(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            config = _write_config(
+                td,
+                "alias.yaml",
+                "stop:\n  policies:\n    - {type: max_rounds, max_rounds: 1}\n",
+            )
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                code = main(
+                    [
+                        "run",
+                        "config",
+                        "=",
+                        str(config),
+                        "model",
+                        "=",
+                        "mock://aliased-model",
+                        "--run-id",
+                        "alias",
+                        "--runs-dir",
+                        td,
+                        "--quiet",
+                    ]
+                )
+            self.assertEqual(code, 0, msg=stdout.getvalue() + stderr.getvalue())
+            run_dir = Path(td) / "alias"
+            registry = read_json(run_dir / "checkpoints" / "registry.json")
+            self.assertEqual(
+                registry["checkpoints"]["ckpt_v000"]["model_path"], "mock://aliased-model"
+            )
+
+    def test_trainer_passthrough_args(self) -> None:
+        from rsi.cli import (
+            _apply_trainer_args,
+            _expand_shortcuts,
+            _normalize_override_argv,
+            _split_verl_overrides,
+        )
+        from rsi.core.config import Config
+
+        self.assertEqual(
+            _expand_shortcuts(
+                ["train_backend=verl", "infer_backend=vllm", "data.strategy.count=2048"]
+            ),
+            ["trainer.type=verl", "infer.type=vllm", "data.strategy.count=2048"],
+        )
+        self.assertEqual(
+            _normalize_override_argv(["train_backend", "=", "verl"]),
+            ["train_backend=verl"],
+        )
+
+        config_overrides, trainer_args = _split_verl_overrides(
+            [
+                "data.strategy.count=2048",
+                "verl.actor_rollout_ref.actor.optim.lr=1e-6",
+                "verl.+distillation.enabled=True",
+                "+verl.trainer.total_epochs=15",
+            ]
+        )
+        self.assertEqual(config_overrides, ["data.strategy.count=2048"])
+        self.assertEqual(
+            trainer_args,
+            [
+                "actor_rollout_ref.actor.optim.lr=1e-6",
+                "+distillation.enabled=True",
+                "trainer.total_epochs=15",
+            ],
+        )
+
+        config = Config({"trainer": {"extra_args": ["base=1"]}})
+        _apply_trainer_args(config, trainer_args)
+        self.assertEqual(
+            config.get_list("trainer.extra_args"),
+            ["base=1", *trainer_args],
+        )
+
+        self.assertEqual(_normalize_override_argv(["+a.b", "=", "1"]), ["+a.b=1"])
+        self.assertEqual(
+            _normalize_override_argv(["verl.a.b", "=", "1"]), ["verl.a.b=1"]
+        )
+
+    def test_module_run_entry_point(self) -> None:
+        from rsi.run import run
+
+        with tempfile.TemporaryDirectory() as td:
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                code = run(
+                    [
+                        "--config",
+                        str(REPO_ROOT / "configs" / "smoke_mock.yaml"),
+                        "--run-id",
+                        "module-run",
+                        "--runs-dir",
+                        td,
+                        "--dry-run",
+                    ]
+                )
+            self.assertEqual(code, 0, msg=stdout.getvalue() + stderr.getvalue())
+            self.assertTrue((Path(td) / "module-run").is_dir())
 
     def test_demo_loop_reaches_target_and_writes_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as td:

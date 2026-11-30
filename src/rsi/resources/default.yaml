@@ -430,6 +430,8 @@ train:
 
 trainer:
   type: mock
+  # Extra argv appended after `command`, e.g. Hydra/verl overrides from `verl.*` CLI keys.
+  extra_args: []
   steps: 30
   eval_every: 6
   val_base: 0.45

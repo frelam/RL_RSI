@@ -216,7 +216,7 @@ class StrategyLoopTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             config = Path(td) / "strategy.yaml"
             config.write_text(
-                f"include: [{(REPO_ROOT / 'configs' / 'default.yaml').as_posix()}]\n"
+                f"include: [{(REPO_ROOT / 'src' / 'rsi' / 'resources' / 'default.yaml').as_posix()}]\n"
                 "stop:\n  policies:\n    - {type: max_rounds, max_rounds: 1}\n"
                 "data:\n  strategy:\n    enabled: true\n    count: 12\n"
                 "    task:\n      id: reasoning\n"
@@ -253,7 +253,7 @@ class StrategyLoopTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             config = Path(td) / "strategy.yaml"
             config.write_text(
-                f"include: [{(REPO_ROOT / 'configs' / 'default.yaml').as_posix()}]\n"
+                f"include: [{(REPO_ROOT / 'src' / 'rsi' / 'resources' / 'default.yaml').as_posix()}]\n"
                 "stop:\n  policies:\n    - {type: max_rounds, max_rounds: 1}\n"
                 "data:\n  strategy:\n    enabled: true\n    count: 12\n"
                 "    review:\n      synthesize: false\n"

@@ -13,7 +13,7 @@ from tests.helpers import REPO_ROOT
 
 class ResumeTests(unittest.TestCase):
     def _write_config(self, path: Path, max_rounds: int) -> None:
-        default = (REPO_ROOT / "configs" / "default.yaml").as_posix()
+        default = (REPO_ROOT / "src" / "rsi" / "resources" / "default.yaml").as_posix()
         path.write_text(
             f"""
 include: [{default}]

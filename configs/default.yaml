@@ -1,7 +1,10 @@
 # Default configuration entry point.
 #
-# The built-in defaults ship with the package (src/rsi/resources/default.yaml)
-# and are applied automatically, with or without --config. This file keeps the
-# documented path working. Copy it and set only the keys you want to change:
-# every config is merged on top of the built-in defaults.
-include: [../src/rsi/resources/default.yaml]
+# This is the real-training starter: vLLM serving, verl training, real
+# benchmarks and OpenAI-compatible judges, layered on top of the packaged
+# defaults in src/rsi/resources/default.yaml.
+#
+# For an offline mock run use configs/smoke_mock.yaml (or --config with the
+# packaged defaults). Every setting has a default, so a run only needs the keys
+# it changes; additional keys can be appended on the command line.
+include: [real.yaml]

@@ -1,6 +1,6 @@
 # One-round, five-step offline run for checking the RSI orchestration path.
 # This uses mocks and does not validate a real model or trainer backend.
-include: [default.yaml]
+include: [../src/rsi/resources/default.yaml]
 
 run:
   id: smoke-mock

@@ -14,7 +14,7 @@ PYTHONPATH=src python -m rsi inspect runs/smoke-mock --history
 
 This run uses mock inference, data generation, benchmarking, and training. It verifies that stages execute and artifacts are written. It says nothing about a real reward function, model, or trainer.
 
-Every setting has a built-in default, so `--config` is optional: omit it to use `./configs/default.yaml` when present, or the packaged defaults otherwise. `--variable key.path=value` changes single settings without editing a file.
+Every setting has a built-in default, so `--config` is optional: in a checkout, omitting it uses `./configs/default.yaml` (the real-training starter); the packaged defaults are mock and apply when no checkout config exists. Use `configs/smoke_mock.yaml` for an offline run. Any setting can be appended to the command as `key.path=value` (or `--variable key.path=value`); spaces around `=` are accepted.
 
 ## Real trainer workflow
 

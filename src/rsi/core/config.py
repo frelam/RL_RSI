@@ -28,9 +28,9 @@ class Config:
             - type: rule
               threshold: 0.4
 
-    CLI overrides use the full dotted path: ``analyze.methods.0.threshold=0.5``
-    is not supported (lists are replaced wholesale); use ``analyze.rule.threshold``
-    style component keys for tunables.
+    CLI overrides use the full dotted path: ``trainer.steps=200``. Numeric
+    segments address existing list items (``stop.policies.0.max_rounds=2``),
+    while a list value still replaces the whole list.
     """
 
     def __init__(
@@ -428,23 +428,60 @@ def _infer_repo_root(start: Path) -> Path | None:
 
 
 def apply_override(data: dict[str, Any], expression: str) -> None:
-    """Apply ``dot.path=value`` to a dict. Values are parsed as YAML scalars."""
+    """Apply ``dot.path=value`` to a dict. Values are parsed as YAML scalars.
+
+    Hydra-style ``+key=value`` and ``++key=value`` prefixes are accepted; the
+    key is always written into the tree. Numeric segments index existing lists:
+    ``stop.policies.0.max_rounds=2``. A list value replaces the whole list.
+    """
     if "=" not in expression:
         raise ConfigError(f"Override must look like key.path=value, got {expression!r}")
     key, raw = expression.split("=", 1)
     key = key.strip()
+    if key.startswith("++"):
+        key = key[2:]
+    elif key.startswith("+"):
+        key = key[1:]
+    key = key.strip()
     if not key:
         raise ConfigError(f"Override has an empty key: {expression!r}")
     value = yaml.safe_load(raw) if raw.strip() else ""
-    node = data
     parts = key.split(".")
-    for part in parts[:-1]:
+    if any(not part for part in parts):
+        raise ConfigError(f"Override has an empty path segment: {expression!r}")
+
+    node: Any = data
+    for position, part in enumerate(parts):
+        last = position == len(parts) - 1
+        if isinstance(node, list):
+            if not part.isdigit():
+                raise ConfigError(f"Cannot override {key!r}: {part!r} is not a list index")
+            index = int(part)
+            if index >= len(node):
+                raise ConfigError(
+                    f"Cannot override {key!r}: list index {index} out of range "
+                    f"(length {len(node)})"
+                )
+            if last:
+                node[index] = value
+                return
+            node = node[index]
+            continue
+        if not isinstance(node, dict):
+            raise ConfigError(
+                f"Cannot override {key!r}: {part!r} is not inside a mapping or list"
+            )
+        if last:
+            node[part] = value
+            return
         if part not in node:
             node[part] = {}
-        if not isinstance(node[part], dict):
-            raise ConfigError(f"Cannot override {key!r}: {part!r} is not a mapping")
-        node = node[part]
-    node[parts[-1]] = value
+        child = node[part]
+        if not isinstance(child, (dict, list)):
+            raise ConfigError(
+                f"Cannot override {key!r}: {part!r} is not a mapping or list"
+            )
+        node = child
 
 
 def dump_config(config: Config) -> str:

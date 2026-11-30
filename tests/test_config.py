@@ -97,6 +97,30 @@ a:
         with self.assertRaises(ConfigError):
             apply_override(data, "a.b=2")
 
+    def test_apply_override_indexes_existing_list_items(self) -> None:
+        data = {
+            "analyze": {"methods": [{"type": "rule", "min_gap": 0.1}]},
+            "stop": {"policies": [{"type": "max_rounds", "max_rounds": 4}]},
+        }
+        apply_override(data, "analyze.methods.0.min_gap=0.05")
+        apply_override(data, "stop.policies.0.max_rounds=2")
+        self.assertEqual(data["analyze"]["methods"][0]["min_gap"], 0.05)
+        self.assertEqual(data["stop"]["policies"][0]["max_rounds"], 2)
+
+    def test_apply_override_accepts_hydra_prefixes(self) -> None:
+        data = {"a": {"b": 1}}
+        apply_override(data, "+a.c=2")
+        apply_override(data, "++a.d=True")
+        self.assertEqual(data["a"]["c"], 2)
+        self.assertTrue(data["a"]["d"])
+
+    def test_apply_override_rejects_bad_list_index(self) -> None:
+        data = {"items": [{"name": "one"}]}
+        with self.assertRaises(ConfigError):
+            apply_override(data, "items.3.name=two")
+        with self.assertRaises(ConfigError):
+            apply_override(data, "items.first.name=two")
+
     def test_child_inherits_dirs(self) -> None:
         cfg = Config({"a": 1}, config_dir=self.root, repo_root=self.root)
         child = cfg.child({"type": "x", "v": 2}, "child")

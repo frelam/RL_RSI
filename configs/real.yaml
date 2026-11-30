@@ -10,7 +10,8 @@
 #
 # The loop serves the base checkpoint, trains a candidate, exports it to HF,
 # benchmarks it, promotes it, and redeploys the endpoint.
-include: [default.yaml]
+# Packaged defaults are applied by the loader before this file; use
+# configs/default.yaml to make these settings the default for a checkout.
 
 checkpoint:
   initial:
@@ -30,9 +31,12 @@ infer:
     # or keep the default and let the loop stop vLLM before training.
     # env:
     #   CUDA_VISIBLE_DEVICES: "0"
+    # RSI_VLLM_TP / RSI_VLLM_GPU_MEM come from the launcher environment.
     command: [python, -m, vllm.entrypoints.openai.api_server,
               --model, "{model_path}", --served-model-name, "{model}",
-              --port, "{port}", --trust-remote-code]
+              --port, "{port}", --trust-remote-code,
+              --tensor-parallel-size, "${ENV:RSI_VLLM_TP:1}",
+              --gpu-memory-utilization, "${ENV:RSI_VLLM_GPU_MEM:0.9}"]
 
 collect:
   benchmark:

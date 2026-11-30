@@ -43,6 +43,20 @@ def _spec(td: str, metrics: dict | None = None) -> TrainingSpec:
 
 
 class CommandTrainerCheckpointTests(unittest.TestCase):
+    def test_extra_args_are_appended_and_templated(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            trainer = _trainer(
+                FakeRuntime(td),
+                command=["train"],
+                extra_args=["actor.lr=1e-6", "model={model_path}"],
+            )
+            variables = trainer._variables(_spec(td))
+            command = trainer._with_extra_args(["train"], variables)
+        self.assertEqual(
+            command,
+            ["train", "actor.lr=1e-6", f"model={Path(td) / 'model'}"],
+        )
+
     def test_glob_picks_the_highest_step_directory(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             trainer = _trainer(FakeRuntime(td), checkpoint_glob="global_step_*")

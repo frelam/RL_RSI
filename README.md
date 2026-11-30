@@ -15,7 +15,7 @@ git clone https://github.com/frelam/RL_RSI.git && cd RL_RSI
 python -m pip install -e .
 ```
 
-Runs offline with the built-in mock stack. [configs/real.yaml](configs/real.yaml) wires vLLM, verl, real benchmarks and OpenAI-compatible judges.
+[configs/default.yaml](configs/default.yaml) is the real-training starter (vLLM, verl, real benchmarks, OpenAI-compatible judges). [configs/smoke_mock.yaml](configs/smoke_mock.yaml) runs the offline mock stack.
 
 ## Usage
 
@@ -30,7 +30,9 @@ rsi run --model /path/to/checkpoint --task reasoning --round 3 \
   --variable trainer.steps=200 --variable stop.combine=any
 ```
 
-Presets live in [configs/tasks.yaml](configs/tasks.yaml) (`/` or `,` combines them). `--config` is optional: the run uses `./configs/default.yaml` when present and the built-in defaults otherwise. Every setting has a default, so a config file only lists the keys it changes; `--variable key.path=value` overrides any of them.
+`python -m rsi.run` is equivalent to `rsi run`.
+
+Presets live in [configs/tasks.yaml](configs/tasks.yaml) (`/` or `,` combines them). `--config` is optional: in a checkout, omitting it uses `./configs/default.yaml`, the real-training starter; the packaged defaults are mock and apply when no checkout config exists. For offline runs use `configs/smoke_mock.yaml`. Every setting has a default, so a config file only lists the keys it changes; any setting can be appended to the command as `key.path=value` (or `--variable key.path=value`), with optional spaces around `=`. `config=...` and `model=...` are aliases for `--config` and `--model`; `train_backend=verl` and `infer_backend=vllm` select the trainer and inference plugins; `verl.*` keys are appended to the trainer command. [examples/run_rsi.sh](examples/run_rsi.sh) is a real vLLM + verl training script: `MODEL_PATH=/models/Qwen3-8B bash examples/run_rsi.sh`.
 
 A finished run can be inspected without re-running it: `rsi report <run>`, `rsi final-check <run>` and `rsi compare <a.jsonl> <b.jsonl>`; `rsi score` re-runs the configured benchmark for one checkpoint. `rsi validate --offline --strict` lints a config on any host and rejects unknown keys.
 

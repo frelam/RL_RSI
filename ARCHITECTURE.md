@@ -36,7 +36,7 @@ Critical findings can stop training. The supervisor can retry failed or unstable
 
 ## Configuration and extension
 
-Configuration supports built-in defaults, nested YAML, recursive includes, environment substitution, and dotted CLI overrides (`--variable key.path=value`). `--config` is optional: the packaged defaults are always applied first, and a config file only needs the keys it changes. Plugin specs accept registered names or import paths. Data providers use the same registry as every other pluggable component; `pipeline` remains the default. Components receive their own configuration subtree and implement the interface in `src/rsi/core/interfaces.py`.
+Configuration supports built-in defaults, nested YAML, recursive includes, environment substitution, and dotted CLI overrides (`--variable key.path=value`). Overrides accept Hydra-style `+key` / `++key` prefixes and numeric list indices; `train_backend` / `infer_backend` select backend plugins, and `verl.*` arguments are appended to the trainer command. `--config` is optional: the packaged defaults are always applied first, and a config file only needs the keys it changes. Plugin specs accept registered names or import paths. Data providers use the same registry as every other pluggable component; `pipeline` remains the default. Components receive their own configuration subtree and implement the interface in `src/rsi/core/interfaces.py`.
 
 `rsi validate --strict` fails on config keys a component never reads, so a typo in a nested lifecycle or metrics section is caught before a long run. `rsi validate --offline` skips deployment artifact checks (pools, model files) so the same tree can be linted on any host.
 
@@ -45,9 +45,9 @@ To add a trainer, implement `TrainerBackend.train()` and invoke its observer wit
 ## Validation and tests
 
 ```bash
-PYTHONPATH=src python -m rsi validate --config configs/default.yaml
+PYTHONPATH=src python -m rsi validate --config configs/smoke_mock.yaml
 PYTHONPATH=src python -m rsi validate --config configs/real.yaml --offline --strict
-PYTHONPATH=src python -m rsi run --config configs/default.yaml --run-id demo --runs-dir runs
+PYTHONPATH=src python -m rsi run --config configs/smoke_mock.yaml --run-id demo --runs-dir runs
 PYTHONPATH=src python -m rsi inspect runs/demo --history
 PYTHONPATH=src python -m rsi report runs/demo
 PYTHONPATH=src python -m rsi compare base.jsonl candidate.jsonl

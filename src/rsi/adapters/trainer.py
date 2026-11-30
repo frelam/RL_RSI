@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import shlex
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -20,6 +21,7 @@ _COMMAND_TRAINER_KEYS = {
     "type",
     "name",
     "command",
+    "extra_args",
     "output_dir",
     "metrics_path",
     "poll_interval_s",
@@ -197,6 +199,7 @@ class CommandTrainer(TrainerBackend):
         trainer:
           type: verl
           command: [python, -m, verl.trainer.main_ppo, ...]
+          extra_args: [actor_rollout_ref.actor.optim.lr=1e-6]
           output_dir: "{work_dir}/checkpoint"
           metrics_path: "{work_dir}/metrics.jsonl"
           poll_interval_s: 5
@@ -214,6 +217,7 @@ class CommandTrainer(TrainerBackend):
         self.command = self.cfg.get("command")
         if not self.command:
             raise AdapterError("command trainer requires 'command'")
+        self.extra_args = [str(value) for value in self.cfg.get_list("extra_args", [])]
         self.output_dir_template = str(self.cfg.get("output_dir", "{work_dir}/checkpoint"))
         self.metrics_path_template = str(self.cfg.get("metrics_path", "{work_dir}/metrics.jsonl"))
         self.poll_interval_s = self.cfg.get_float("poll_interval_s", 5.0)
@@ -324,6 +328,7 @@ class CommandTrainer(TrainerBackend):
             }
         )
         command = format_template(self.command, variables)
+        command = self._with_extra_args(command, variables)
         spec.work_dir.mkdir(parents=True, exist_ok=True)
         if self.detach:
             return self._train_detached(
@@ -334,6 +339,15 @@ class CommandTrainer(TrainerBackend):
             spec, observer, started, variables, output_dir, metrics_path,
             log_metrics_path, log_path, command,
         )
+
+    def _with_extra_args(self, command: Any, variables: dict[str, Any]) -> Any:
+        """Append ``trainer.extra_args`` to the command, expanding placeholders."""
+        if not self.extra_args:
+            return command
+        extra = [str(format_template(value, variables)) for value in self.extra_args]
+        if isinstance(command, list):
+            return [*command, *extra]
+        return " ".join([str(command), *(shlex.quote(value) for value in extra)])
 
     def _variables(self, spec: TrainingSpec) -> dict[str, Any]:
         resume_path = str(spec.checkpoint.metrics.get("resume_path") or "")

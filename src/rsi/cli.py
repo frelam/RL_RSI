@@ -40,7 +40,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"rsi {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    run = sub.add_parser("run", help="run a loop")
+    run = sub.add_parser(
+        "run",
+        help="run a loop",
+        description=(
+            "Run a loop. Trailing key.path=value tokens override config; "
+            "train_backend/infer_backend select trainer.type/infer.type; "
+            "verl.<key>=<value> tokens are appended to trainer.command."
+        ),
+    )
     run.add_argument(
         "--config",
         default=None,
@@ -76,13 +84,21 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="KEY=VALUE",
-        help="override a config value, repeatable; e.g. --variable trainer.steps=200",
+        help=(
+            "override a config value, repeatable; KEY=VALUE, spaces around '=' are accepted; "
+            "e.g. --variable trainer.steps=200"
+        ),
     )
     run.add_argument(
         "overrides",
         nargs="*",
         metavar="KEY=VALUE",
-        help="dotted config overrides, e.g. stop.combine=all analyze.merge.min_confidence=0.3",
+        help=(
+            "dotted config overrides, e.g. stop.combine=all "
+            "analyze.merge.min_confidence=0.3; spaces around '=' are accepted; "
+            "config=... and model=... are --config/--model aliases; "
+            "verl.<key>=<value> is appended to trainer.command"
+        ),
     )
 
     validate = sub.add_parser("validate", help="construct every configured plugin without running")
@@ -101,7 +117,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="KEY=VALUE",
-        help="override a config value, repeatable; e.g. --variable trainer.steps=200",
+        help=(
+            "override a config value, repeatable; KEY=VALUE, spaces around '=' are accepted; "
+            "e.g. --variable trainer.steps=200"
+        ),
     )
     validate.add_argument("overrides", nargs="*", metavar="KEY=VALUE")
 
@@ -148,8 +167,182 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+_OVERRIDE_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-]*$")
+_STARTUP_ALIASES = {"config": "--config", "model": "--model"}
+_STARTUP_SHORTCUTS = {
+    "train_backend": "trainer.type",
+    "infer_backend": "infer.type",
+}
+_VALUE_OPTIONS = {
+    "--config",
+    "--model",
+    "--task",
+    "--round",
+    "--run-id",
+    "--runs-dir",
+    "--seed",
+    "--env-file",
+    "--variable",
+    "--checkpoint",
+    "--out",
+    "--benchmark",
+    "--base-scores",
+    "--boot",
+    "--category",
+}
+
+
+def _is_override_key(token: str) -> bool:
+    candidate = token[2:] if token.startswith("++") else token[1:] if token.startswith("+") else token
+    known = candidate in _STARTUP_ALIASES or candidate in _STARTUP_SHORTCUTS
+    return (known or "." in candidate) and bool(_OVERRIDE_KEY_RE.match(candidate))
+
+
+def _is_override_value(token: str) -> bool:
+    if not token or token == "=" or token.startswith(("=", "--")):
+        return False
+    # A negative number is a value, a bare dash-prefixed word is an option.
+    return not token.startswith("-") or token[1:2].isdigit() or token[1:2] == "."
+
+
+def _normalize_override_argv(argv: list[str]) -> list[str]:
+    """Join spaced Hydra-style overrides before argparse sees them.
+
+    ``key.path = value`` reaches the process as three argv tokens; argparse
+    cannot tell them apart from extra positionals. The attached forms
+    ``key.path=value``, ``key.path =value`` and ``key.path= value`` are accepted
+    too; Hydra's ``+key`` / ``++key`` prefixes are preserved. Only dotted keys
+    and the ``config`` / ``model`` aliases are joined, so ordinary options and
+    paths stay intact.
+    """
+    out: list[str] = []
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        if (
+            token == "="
+            and out
+            and _is_override_key(out[-1])
+            and index + 1 < len(argv)
+            and _is_override_value(argv[index + 1])
+        ):
+            out[-1] = f"{out[-1]}={argv[index + 1]}"
+            index += 2
+            continue
+        if (
+            token.startswith("=")
+            and token != "="
+            and out
+            and _is_override_key(out[-1])
+            and _is_override_value(token[1:])
+        ):
+            out[-1] = f"{out[-1]}={token[1:]}"
+            index += 1
+            continue
+        if (
+            token.endswith("=")
+            and len(token) > 1
+            and _is_override_key(token[:-1])
+            and index + 1 < len(argv)
+            and _is_override_value(argv[index + 1])
+        ):
+            out.append(f"{token}{argv[index + 1]}")
+            index += 2
+            continue
+        out.append(token)
+        index += 1
+    return out
+
+
+def _expand_startup_aliases(argv: list[str]) -> list[str]:
+    """Turn ``config=...`` / ``model=...`` into their ``--flag value`` forms.
+
+    ``config`` works for ``run`` and ``validate``; ``model`` is a ``run``
+    shorthand for ``--model``. Values of options that take an argument are
+    copied untouched, so a ``--variable`` value stays a normal config override.
+    """
+    command = argv[0] if argv else ""
+    out: list[str] = []
+    after_option_value = False
+    for token in argv:
+        if after_option_value:
+            out.append(token)
+            after_option_value = False
+            continue
+        if token in _VALUE_OPTIONS:
+            out.append(token)
+            after_option_value = True
+            continue
+        if "=" in token:
+            key, value = token.split("=", 1)
+            if value and (
+                (key == "config" and command in {"run", "validate"})
+                or (key == "model" and command == "run")
+            ):
+                out.extend([_STARTUP_ALIASES[key], value])
+                continue
+        out.append(token)
+    return out
+
+
+def _expand_shortcuts(expressions: list[str]) -> list[str]:
+    """Rewrite backend selectors such as ``train_backend=verl``."""
+    expanded: list[str] = []
+    for expression in expressions:
+        if "=" not in expression:
+            expanded.append(expression)
+            continue
+        key, raw = expression.split("=", 1)
+        key = key.strip()
+        if key.startswith("++"):
+            key = key[2:]
+        elif key.startswith("+"):
+            key = key[1:]
+        key = key.strip()
+        target = _STARTUP_SHORTCUTS.get(key)
+        expanded.append(f"{target}={raw.strip()}" if target else expression)
+    return expanded
+
+
+def _split_verl_overrides(
+    expressions: list[str],
+) -> tuple[list[str], list[str]]:
+    """Split ``verl.<key>=<value>`` overrides from the RSI config overrides."""
+    config_overrides: list[str] = []
+    trainer_args: list[str] = []
+    for expression in expressions:
+        if "=" not in expression:
+            config_overrides.append(expression)
+            continue
+        key, raw = expression.split("=", 1)
+        key = key.strip()
+        if key.startswith("++"):
+            key = key[2:]
+        elif key.startswith("+"):
+            key = key[1:]
+        key = key.strip()
+        if not key.startswith("verl."):
+            config_overrides.append(expression)
+            continue
+        trainer_key = key[len("verl.") :].strip()
+        if not trainer_key:
+            raise ConfigError(f"Override {expression!r} has no key after 'verl.'")
+        trainer_args.append(f"{trainer_key}={raw.strip()}")
+    return config_overrides, trainer_args
+
+
+def _apply_trainer_args(config: Config, values: list[str]) -> None:
+    """Append ``verl.*`` values to ``trainer.extra_args``."""
+    if not values:
+        return
+    existing = [str(value) for value in config.get_list("trainer.extra_args", [])]
+    config.set("trainer.extra_args", [*existing, *values])
+
+
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    normalized = _normalize_override_argv(raw_argv)
+    args = build_parser().parse_args(_expand_startup_aliases(normalized))
     try:
         bootstrap()
         if args.command == "plugins":
@@ -185,7 +378,9 @@ def _run(args: argparse.Namespace) -> int:
         _load_env_file(args.env_file)
     if args.detach:
         return _detach(args)
-    config = load_config(args.config, _overrides(args))
+    overrides, trainer_args = _split_verl_overrides(_expand_shortcuts(_overrides(args)))
+    config = load_config(args.config, overrides)
+    _apply_trainer_args(config, trainer_args)
     if args.model:
         _check_model_path(args.model)
         config.set("checkpoint.initial.model_path", args.model)
@@ -234,7 +429,8 @@ def _detach(args: argparse.Namespace) -> int:
     """Start the same ``run`` command in a new session and return at once."""
     if os.name != "posix":
         raise ConfigError("--detach requires a POSIX host (setsid); drop it on Windows")
-    config = load_config(args.config, _overrides(args))
+    overrides, _ = _split_verl_overrides(_expand_shortcuts(_overrides(args)))
+    config = load_config(args.config, overrides)
     run_id = args.run_id or str(config.get("run.id", "")) or time.strftime("run-%Y%m%d-%H%M%S")
     runs_base = Path(args.runs_dir) if args.runs_dir else Path(
         config.get("paths.runs_dir", "runs")
@@ -407,7 +603,9 @@ def _set_max_rounds(config: Config, rounds: int) -> None:
 
 
 def _validate(args: argparse.Namespace) -> int:
-    config = load_config(args.config, _overrides(args))
+    overrides, trainer_args = _split_verl_overrides(_expand_shortcuts(_overrides(args)))
+    config = load_config(args.config, overrides)
+    _apply_trainer_args(config, trainer_args)
     runtime = Runtime(
         config,
         run_id="validate",
