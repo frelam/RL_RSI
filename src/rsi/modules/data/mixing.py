@@ -8,7 +8,7 @@ from rsi.core.interfaces import MixingStrategy
 from rsi.core.jsonio import stable_hash
 from rsi.core.registry import register
 from rsi.core.types import DataPlan, DataSample
-from rsi.modules.data_quotas import largest_ratio_quotas, target_shares
+from rsi.modules.data.quotas import largest_ratio_quotas, target_shares
 
 
 def group_key(sample: DataSample) -> str:

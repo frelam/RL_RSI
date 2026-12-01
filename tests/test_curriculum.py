@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from rsi.core.config import Config
 from rsi.core.jsonio import stable_hash
 from rsi.core.types import CapabilityScore, CollectResult, Defect
-from rsi.modules.data_curriculum import (
+from rsi.modules.data.curriculum import (
     FixedOrderCurriculum,
     PrerequisiteCurriculum,
     SeverityCurriculum,

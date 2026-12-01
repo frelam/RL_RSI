@@ -38,7 +38,7 @@ from rsi.core.errors import ConfigError
 from rsi.core.jsonio import atomic_write_json, to_plain
 from rsi.core.registry import register
 from rsi.core.types import DataPlan, DataRequest, DatasetArtifact, DefectReport
-from rsi.modules.data_pipeline import DataPipelineResult
+from rsi.modules.data.pipeline import DataPipelineResult
 
 
 def _parquet() -> Any:

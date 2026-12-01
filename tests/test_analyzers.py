@@ -8,12 +8,12 @@ from typing import Any
 from rsi.core.config import Config
 from rsi.core.errors import ConfigError
 from rsi.core.types import BenchmarkReport, CollectResult, ItemResult
-from rsi.modules.analyze_coverage import MissingCapabilityAnalyzer, load_reference, reference_at
-from rsi.modules.analyze_llm import LLMJudgeAnalyzer, _normalise_payload, select_worst_cases
-from rsi.modules.analyze_merge import DefectMerger
-from rsi.modules.analyze_rule import RuleCapabilityAnalyzer
-from rsi.modules.analyze_trajectory import TrajectoryAbilityAnalyzer
-from rsi.modules.metrics import capability_table, overall_metrics
+from rsi.modules.analysis.coverage import MissingCapabilityAnalyzer, load_reference, reference_at
+from rsi.modules.analysis.llm import LLMJudgeAnalyzer, _normalise_payload, select_worst_cases
+from rsi.modules.analysis.merge import DefectMerger
+from rsi.modules.analysis.rule import RuleCapabilityAnalyzer
+from rsi.modules.analysis.trajectory import TrajectoryAbilityAnalyzer
+from rsi.modules.analysis.metrics import capability_table, overall_metrics
 from rsi.hubs.catalog import BenchmarkCatalog
 from tests.helpers import REPO_ROOT, FakeRuntime
 

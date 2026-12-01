@@ -12,7 +12,7 @@ import yaml
 
 from rsi.core.scoring import score_text
 from rsi.core.types import DataRequest, TaskSpec
-from rsi.modules.datasets import (
+from rsi.modules.data.datasets import (
     DatasetCatalog,
     DatasetSpec,
     fetch_dataset_rows,
@@ -205,7 +205,7 @@ class DatasetTests(unittest.TestCase):
                 return b"question,answer\nq2,a2\n"
             raise AssertionError(url)
 
-        with patch("rsi.modules.datasets._github_get", side_effect=fake_get):
+        with patch("rsi.modules.data.datasets._github_get", side_effect=fake_get):
             rows = fetch_dataset_rows(
                 DatasetSpec("gh", "github", url="o/r", path="data", ref="main"), REPO_ROOT
             )
@@ -220,7 +220,7 @@ class DatasetTests(unittest.TestCase):
             "gh", "github", url="https://github.com/o/r/blob/dev/data/a.jsonl"
         )
         with patch(
-            "rsi.modules.datasets._github_get",
+            "rsi.modules.data.datasets._github_get",
             return_value=b'{"question": "q", "answer": "a"}\n',
         ) as get:
             rows = fetch_dataset_rows(spec, REPO_ROOT)

@@ -9,7 +9,7 @@ from typing import Any
 from rsi.core.errors import ConfigError
 from rsi.core.interfaces import Component
 from rsi.core.types import DefectReport, TaskSpec
-from rsi.modules.datasets import (
+from rsi.modules.data.datasets import (
     DatasetCatalog,
     DatasetSelection,
     DatasetSpec,

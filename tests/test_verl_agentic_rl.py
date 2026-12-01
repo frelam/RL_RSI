@@ -12,9 +12,9 @@ from rsi.core.errors import AdapterError
 from rsi.core.scoring import score_text
 from rsi.core.types import DataRequest
 from rsi.hubs.catalog import CapabilityCatalog
-from rsi.modules.data_builder import VerlJsonlDatasetBuilder
-from rsi.modules.data_pipeline import DataPipeline
-from rsi.modules.datasets import DatasetCatalog, fetch_dataset_rows, rows_to_samples
+from rsi.modules.data.builder import VerlJsonlDatasetBuilder
+from rsi.modules.data.pipeline import DataPipeline
+from rsi.modules.data.datasets import DatasetCatalog, fetch_dataset_rows, rows_to_samples
 
 from tests.helpers import REPO_ROOT
 

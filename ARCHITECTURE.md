@@ -17,7 +17,7 @@ The design follows three principles:
 - `src/rsi/core/` contains types, interfaces, configuration, registry, runtime services, schema checks, scoring, and run-level score analysis (comparison, reporting, score-file discovery).
 - `src/rsi/adapters/` integrates inference, language models, benchmarks, trainers, harnesses, command execution, and shared poll probes.
 - `src/rsi/hubs/` stores versioned prompts, skills, and capability definitions.
-- `src/rsi/modules/` implements collection, analysis, data planning, filtering, mixing, building, monitoring, and feedback.
+- `src/rsi/modules/` implements collection, analysis, data planning, filtering, mixing, building, monitoring, and feedback, grouped into `analysis/`, `collection/`, `data/`, `monitoring/`, and `providers/` subpackages.
 - `src/rsi/loops/` composes reusable stages into the classical loop and persists loop state.
 
 Dependency direction is `loops -> modules -> core` and `adapters -> core`. Modules do not import loop implementations. Loops resolve plugins through the runtime registry.

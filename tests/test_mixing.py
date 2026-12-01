@@ -9,8 +9,8 @@ from types import SimpleNamespace
 from rsi.core.config import Config
 from rsi.core.jsonio import read_json, read_jsonl
 from rsi.core.types import DataPlan, DataSample
-from rsi.modules.data_builder import JsonlDatasetBuilder
-from rsi.modules.data_mixing import DiversitySampler, HistoryBanditMixing, StaticMixing
+from rsi.modules.data.builder import JsonlDatasetBuilder
+from rsi.modules.data.mixing import DiversitySampler, HistoryBanditMixing, StaticMixing
 from tests.helpers import REPO_ROOT, FakeRuntime
 
 

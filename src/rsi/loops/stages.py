@@ -13,11 +13,11 @@ from rsi.core.types import (
     TrainingSpec,
 )
 from rsi.loops.base import LoopContext, Stage
-from rsi.modules.analyze_merge import DefectMerger
-from rsi.modules.collect import CollectService
-from rsi.modules.data_pipeline import DataPipeline
-from rsi.modules.metrics import capability_table, overall_metrics
-from rsi.modules.train_monitor import MonitorHub, Supervisor
+from rsi.modules.analysis.merge import DefectMerger
+from rsi.modules.analysis.metrics import capability_table, overall_metrics
+from rsi.modules.collection.collect import CollectService
+from rsi.modules.data.pipeline import DataPipeline
+from rsi.modules.monitoring.monitors import MonitorHub, Supervisor
 
 
 def _cap_scores(table: dict[str, CapabilityScore]) -> dict[str, float]:

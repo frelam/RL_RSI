@@ -10,7 +10,7 @@ from rsi.core.errors import ConfigError
 from rsi.core.types import DataRequest, HarnessTask
 from rsi.hubs.prompts import PromptHub
 from rsi.hubs.skills import SkillHub
-from rsi.modules.data_collectors import AgenticSynthesisCollector
+from rsi.modules.data.collectors import AgenticSynthesisCollector
 from tests.helpers import REPO_ROOT, FakeRuntime
 
 

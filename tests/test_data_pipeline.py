@@ -10,8 +10,8 @@ from types import SimpleNamespace
 from rsi.core.config import Config
 from rsi.core.jsonio import write_jsonl
 from rsi.core.types import DataPlan, DataSample
-from rsi.modules.data_builder import VerlParquetDatasetBuilder
-from rsi.modules.data_pipeline import DataPipeline
+from rsi.modules.data.builder import VerlParquetDatasetBuilder
+from rsi.modules.data.pipeline import DataPipeline
 from tests.helpers import REPO_ROOT, FakeRuntime
 
 

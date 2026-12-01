@@ -58,4 +58,4 @@ The JSONL builder computes a stratified holdout by capability, keeping at least 
 
 `pipeline.json` records `ratio_feasible`, `target_ratio`, `actual_ratio`, the selected group counts, and the amount of relaxation used. The dataset manifest includes the sampler stats and `stats.train_group_ratio`, which measures the rows in `train.jsonl` after the holdout.
 
-The quota solver, eligibility sampler, and dataset splitter each have a dedicated module. [Integer quotas](../src/rsi/modules/data_quotas.py) · [Mixing and eligibility](../src/rsi/modules/data_mixing.py) · [Dataset splitting](../src/rsi/modules/data_builder.py)
+The quota solver, eligibility sampler, and dataset splitter each have a dedicated module. [Integer quotas](../src/rsi/modules/data/quotas.py) · [Mixing and eligibility](../src/rsi/modules/data/mixing.py) · [Dataset splitting](../src/rsi/modules/data/builder.py)

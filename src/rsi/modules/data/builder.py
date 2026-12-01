@@ -14,8 +14,8 @@ from rsi.core.jsonio import atomic_write_json, now_iso, stable_hash, write_jsonl
 from rsi.adapters.verl_agentic_rl import tools_for_verl
 from rsi.core.registry import register
 from rsi.core.types import DataPlan, DataSample, DatasetArtifact
-from rsi.modules.data_mixing import group_key
-from rsi.modules.data_quotas import target_shares
+from rsi.modules.data.mixing import group_key
+from rsi.modules.data.quotas import target_shares
 
 
 @register("dataset_builder", "jsonl")

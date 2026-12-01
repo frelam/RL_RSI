@@ -7,7 +7,7 @@ from rsi.core.interfaces import AnalyzerBackend
 from rsi.core.jsonio import stable_hash
 from rsi.core.registry import register
 from rsi.core.types import CapabilityScore, CollectResult, Defect, DefectReport, ItemResult
-from rsi.modules.metrics import resolve_capability
+from rsi.modules.analysis.metrics import resolve_capability
 
 
 @register("analyzer", "rule")

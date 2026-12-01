@@ -14,7 +14,7 @@ from rsi.core.types import (
     HarnessTask,
     LLMRequest,
 )
-from rsi.modules.metrics import worst_items
+from rsi.modules.analysis.metrics import worst_items
 
 
 _DESCRIPTION_ALIASES = ("defect", "reason", "issue", "finding", "problem")

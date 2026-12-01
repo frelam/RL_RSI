@@ -17,7 +17,7 @@ from rsi.core.types import (
     HarnessTask,
     LLMRequest,
 )
-from rsi.modules.datasets import (
+from rsi.modules.data.datasets import (
     DatasetCatalog,
     DatasetSelection,
     DatasetSpec,

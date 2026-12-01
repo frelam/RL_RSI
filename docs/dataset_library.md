@@ -60,7 +60,7 @@ datasets:
 Define a retrieval adapter without editing the loader switch:
 
 ```python
-from rsi.modules.datasets import register_dataset_loader
+from rsi.modules.data.datasets import register_dataset_loader
 
 @register_dataset_loader("internal_api")
 def load_internal(spec, root):

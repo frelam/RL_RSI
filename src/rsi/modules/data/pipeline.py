@@ -17,31 +17,31 @@ from rsi.core.types import (
     DefectReport,
     TaskSpec,
 )
-from rsi.modules.data_builder import JsonlDatasetBuilder  # noqa: F401 - registers plugin
-from rsi.modules.data_collectors import (  # noqa: F401 - registers plugins
+from rsi.modules.data.builder import JsonlDatasetBuilder  # noqa: F401 - registers plugin
+from rsi.modules.data.collectors import (  # noqa: F401 - registers plugins
     AgenticSynthesisCollector,
     KnowledgeIngestCollector,
     RolloutReuseCollector,
     TextSynthesisCollector,
 )
-from rsi.modules.data_difficulty import (  # noqa: F401 - registers plugins
+from rsi.modules.data.datasets import (
+    fetch_dataset_rows,
+    fill_dataset_quotas,
+    rows_to_samples,
+)
+from rsi.modules.data.difficulty import (  # noqa: F401 - registers plugins
     CompositeDifficultyGrader,
     JudgeDifficultyGrader,
     PassRateDifficultyGrader,
     RuleDifficultyGrader,
 )
-from rsi.modules.data_filters import FilterPipeline
-from rsi.modules.data_mixing import DiversitySampler, group_key
-from rsi.modules.data_plan import DataPlanner
-from rsi.modules.data_strategy import (
+from rsi.modules.data.filters import FilterPipeline
+from rsi.modules.data.mixing import DiversitySampler, group_key
+from rsi.modules.data.plan import DataPlanner
+from rsi.modules.data.strategy import (
     DataStrategyPlanner,
     DatasetStrategy,
     allocate_quotas,
-)
-from rsi.modules.datasets import (
-    fetch_dataset_rows,
-    fill_dataset_quotas,
-    rows_to_samples,
 )
 
 

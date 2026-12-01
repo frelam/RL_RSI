@@ -8,8 +8,8 @@ from rsi.core.interfaces import Component
 from rsi.core.jsonio import stable_hash
 from rsi.core.schema import validate_json
 from rsi.core.types import DataPlan, DataRequest, Defect, DefectReport, TaskSpec
-from rsi.modules.data_strategy import DatasetStrategy, allocate_quotas
-from rsi.modules.datasets import merge_ability_priorities
+from rsi.modules.data.datasets import merge_ability_priorities
+from rsi.modules.data.strategy import DatasetStrategy, allocate_quotas
 
 
 class DataPlanner(Component):

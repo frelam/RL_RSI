@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 from rsi.core.config import Config
 from rsi.core.types import ChatResponse, DataSample
-from rsi.modules.data_difficulty import RolloutDifficultyGrader, RuleDifficultyGrader
-from rsi.modules.data_filters import (
+from rsi.modules.data.difficulty import RolloutDifficultyGrader, RuleDifficultyGrader
+from rsi.modules.data.filters import (
     AdaptiveRolloutFilter,
     BenchmarkLeakageFilter,
     DedupFilter,

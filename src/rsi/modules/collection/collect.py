@@ -15,7 +15,7 @@ from rsi.core.types import (
     CollectResult,
     Trajectory,
 )
-from rsi.modules.metrics import capability_table, overall_metrics
+from rsi.modules.analysis.metrics import capability_table, overall_metrics
 
 
 class RolloutCollector(Component):

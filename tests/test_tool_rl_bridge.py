@@ -20,7 +20,7 @@ from types import SimpleNamespace
 from rsi.core.config import Config, load_config
 from rsi.core.registry import get
 from rsi.core.types import Defect, DefectReport
-from rsi.modules.tool_rl_mixture import ToolRLMixtureProvider
+from rsi.modules.providers.tool_rl_mixture import ToolRLMixtureProvider
 
 try:  # pyarrow is optional
     import pyarrow as pa

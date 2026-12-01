@@ -8,7 +8,7 @@ from pathlib import Path
 from rsi.core.config import Config
 from rsi.core.types import TrainingResult
 from rsi.adapters.trainer import _read_appended_jsonl
-from rsi.modules.train_monitor import MonitorHub, Supervisor
+from rsi.modules.monitoring.monitors import MonitorHub, Supervisor
 from tests.helpers import REPO_ROOT, FakeRuntime
 
 

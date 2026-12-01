@@ -11,15 +11,15 @@ from rsi.cli import main
 from rsi.core.config import Config
 from rsi.core.jsonio import read_json
 from rsi.core.types import DataPlan, DataSample, Defect, DefectReport
-from rsi.modules.data_builder import JsonlDatasetBuilder
-from rsi.modules.data_strategy import (
+from rsi.modules.data.builder import JsonlDatasetBuilder
+from rsi.modules.data.strategy import (
     DataStrategyPlanner,
     adjust_target_distribution,
     choose_fill_datasets,
     refine_strategy,
     strategy_gap,
 )
-from rsi.modules.datasets import DatasetSpec, select_datasets
+from rsi.modules.data.datasets import DatasetSpec, select_datasets
 from tests.helpers import REPO_ROOT, FakeRuntime
 
 
