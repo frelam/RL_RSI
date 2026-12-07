@@ -147,6 +147,8 @@ class DataPlanner(Component):
             priority = float(priority)
             if not 0 <= priority <= 1:
                 raise ValueError(f"task priority for {capability!r} must be in [0, 1]")
+            if priority == 0:
+                continue
             info = self.runtime.catalog.get(capability)
             defects.append(
                 Defect(
@@ -178,6 +180,17 @@ class DataPlanner(Component):
         plan.strategy = "task_requirements"
         plan.notes = f"{len(plan.requests)} dataset requests for task {task.id}"
         plan.metadata["ability_priorities"] = dict(task.ability_priorities)
+        positive_total = sum(value for value in task.ability_priorities.values() if value > 0)
+        plan.metadata["target_distribution"] = {
+            capability: (value / positive_total if positive_total > 0 else 0.0)
+            for capability, value in task.ability_priorities.items()
+        }
+        plan.metadata["task"] = {
+            "id": task.id,
+            "description": task.description,
+            "level": task.level,
+            "curriculum": list(task.curriculum),
+        }
         return plan
 
     def _target_distribution(

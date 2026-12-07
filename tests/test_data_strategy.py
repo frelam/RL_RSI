@@ -7,10 +7,11 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 
-from rsi.cli import main
+from rsi.cli import _apply_task_preset, main
 from rsi.core.config import Config
 from rsi.core.jsonio import read_json
 from rsi.core.types import DataPlan, DataSample, Defect, DefectReport
+from rsi.hubs.catalog import CapabilityCatalog
 from rsi.modules.data.builder import JsonlDatasetBuilder
 from rsi.modules.data.strategy import (
     DataStrategyPlanner,
@@ -106,7 +107,8 @@ class StrategyOptimizationTests(unittest.TestCase):
         self.assertEqual([dataset.name for dataset in plain.datasets], ["head"])
         self.assertIn("broad", {dataset.name for dataset in diverse.datasets})
         self.assertEqual(diverse.stats["diversity"]["covered"], ["extra"])
-        self.assertGreater(diverse.stats["gap"], 0.0)
+        self.assertAlmostEqual(diverse.stats["actual_distribution"]["head"], 1.0)
+        self.assertAlmostEqual(diverse.stats["gap"], 0.0)
 
     def test_uncoverable_ability_is_reported_as_shortfall(self) -> None:
         selection = select_datasets(
@@ -158,8 +160,109 @@ class ReviewTests(unittest.TestCase):
 
         self.assertEqual([dataset.name for dataset in additions], ["focused"])
 
+    def test_rework_does_not_add_a_dataset_that_covers_an_excluded_ability(self) -> None:
+        allowed = _dataset("allowed", {"tail": 1.0})
+        excluded = _dataset("excluded", {"tail": 0.8, "agentic": 0.2})
+        metrics = {"deficits": {"tail": 0.2}}
+
+        additions = choose_fill_datasets(
+            [excluded, allowed],
+            [],
+            {"head": 0.8, "tail": 0.2, "agentic": 0.0},
+            metrics,
+            limit=1,
+        )
+
+        self.assertEqual([dataset.name for dataset in additions], ["allowed"])
+
 
 class StrategyPlanningTests(unittest.TestCase):
+    def test_task_preset_loader_preserves_zero_targets_and_curriculum(self) -> None:
+        config = Config({}, config_dir=REPO_ROOT, repo_root=REPO_ROOT)
+
+        abilities = _apply_task_preset(config, "reasoning_only")
+        task = config.get_dict("data.strategy.task")
+
+        excluded_agentic = {
+            name for name, value in abilities.items() if name.startswith("agentic.") and value == 0
+        }
+        self.assertEqual(len(excluded_agentic), 10)
+        self.assertEqual(task["abilities"]["agentic.search_qa"], 0.0)
+        self.assertEqual(len(task["curriculum"]), 3)
+
+    def test_task_keeps_explicit_zero_targets_and_future_curriculum(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            planner = DataStrategyPlanner(
+                FakeRuntime(td),
+                Config(
+                    {
+                        "enabled": True,
+                        "task": {
+                            "id": "reasoning_only",
+                            "abilities": {"math.reasoning": 1.0, "agentic.search_qa": 0.0},
+                            "curriculum": [
+                                {"id": "level_1", "level": "L1", "abilities": {"math.reasoning": 1.0}}
+                            ],
+                        },
+                    },
+                    config_dir=REPO_ROOT,
+                    repo_root=REPO_ROOT,
+                ),
+            )
+
+        self.assertEqual(
+            planner.task.ability_priorities,
+            {"math.reasoning": 1.0, "agentic.search_qa": 0.0},
+        )
+        self.assertEqual(planner.task.curriculum[0]["level"], "L1")
+        self.assertEqual(planner.task.curriculum[0]["abilities"]["agentic.search_qa"], 0.0)
+        self.assertEqual(planner.task.curriculum[0]["abilities"]["math.reasoning"], 1.0)
+        target = adjust_target_distribution(
+            planner.task.ability_priorities, {}, step=0.1, min_share=0.0
+        )
+        self.assertIn("agentic.search_qa", target.distribution)
+        self.assertEqual(target.distribution["agentic.search_qa"], 0.0)
+
+    def test_all_zero_task_profile_is_not_replaced_by_dataset_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            planner = DataStrategyPlanner(
+                FakeRuntime(td),
+                Config(
+                    {
+                        "enabled": True,
+                        "catalog": str(REPO_ROOT / "configs" / "datasets.yaml"),
+                        "task": {
+                            "id": "exclude_agentic",
+                            "abilities": {"agentic.search_qa": 0.0},
+                            "datasets": ["search_r1"],
+                        },
+                    },
+                    config_dir=REPO_ROOT,
+                    repo_root=REPO_ROOT,
+                ),
+            )
+            strategy = planner.plan(
+                DefectReport(round=1, checkpoint_id="c"),
+                SimpleNamespace(round=1, state=None, history=[]),
+            )
+
+        self.assertEqual(strategy.target.distribution, {"agentic.search_qa": 0.0})
+        self.assertFalse(strategy.review.accepted)
+        self.assertIn("no positive target", strategy.review.reason)
+
+    def test_capability_catalog_exposes_level_and_reserved_relationships(self) -> None:
+        catalog = CapabilityCatalog(REPO_ROOT / "configs" / "capabilities.yaml")
+
+        self.assertEqual(catalog.level("agentic.single_turn_tool_call"), "L0")
+        self.assertIn(
+            "agent.failure_recovery",
+            catalog.relationships("agent.planning_decomposition")["synergistic"],
+        )
+        self.assertEqual(
+            catalog.relationships("math.reasoning"),
+            {"mutually_exclusive": [], "synergistic": []},
+        )
+
     def test_pending_capabilities_keep_a_deficit_floor(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             runtime = FakeRuntime(td)

@@ -18,6 +18,7 @@ capabilities:
   math.reasoning:
     description: multi-step quantitative reasoning and verification
     kind: text
+    level: L2
     priority: 1.0
     seeds: [algebra, geometry, word problems, arithmetic verification]
     reward: {type: rule, name: numeric, weight: 1.0}
@@ -29,6 +30,7 @@ capabilities:
   code.debugging:
     description: locate and repair defects in code from symptoms or tests
     kind: text
+    level: L3
     priority: 0.9
     seeds: [python traceback, logic bug, edge case, failing unit test]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -42,6 +44,7 @@ capabilities:
   code.problem_solving:
     description: write a program that passes all hidden test cases for an algorithmic problem
     kind: text
+    level: L3
     priority: 0.9
     seeds: [stdin/stdout program, function implementation, algorithmic puzzle, edge-case handling]
     reward: {type: rule, name: reasoning_rl, weight: 1.0}
@@ -50,6 +53,7 @@ capabilities:
   logic.reasoning:
     description: solve rule-based puzzles and constraint problems with an exactly checkable answer
     kind: text
+    level: L2
     priority: 0.8
     seeds: [grid puzzle, symbolic deduction, arithmetic puzzle, path planning]
     reward: {type: rule, name: reasoning_rl, weight: 1.0}
@@ -58,6 +62,7 @@ capabilities:
   stem.reasoning:
     description: multi-step quantitative reasoning on science and engineering questions
     kind: text
+    level: L3
     priority: 0.7
     seeds: [physics, chemistry, biology, statistics]
     reward: {type: rule, name: reasoning_rl, weight: 1.0}
@@ -66,6 +71,7 @@ capabilities:
   instruction.following:
     description: satisfy multiple explicit formatting and content constraints
     kind: text
+    level: L1
     priority: 0.7
     seeds: [format constraints, multi-constraint answers, structured output]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -77,6 +83,7 @@ capabilities:
   long_context.retrieval:
     description: retrieve and combine evidence across long or multi-document contexts
     kind: text
+    level: L1
     priority: 0.8
     seeds: [needle in a haystack, multi-document QA, distractor passages, multi-hop retrieval]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -92,6 +99,7 @@ capabilities:
   knowledge.qa:
     description: "recall facts and answer general world-knowledge questions"
     kind: knowledge
+    level: L0
     priority: 0.8
     seeds: [trivia, exam questions, multi-subject MCQ, short factual answer]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -99,6 +107,7 @@ capabilities:
   knowledge.expert:
     description: "deliver expert-level professional work in finance, medicine, industry, law and science"
     kind: knowledge
+    level: L3
     priority: 0.6
     seeds: [financial analysis, medical case, legal memo, industrial report, scientific review]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -106,6 +115,7 @@ capabilities:
   knowledge.medical:
     description: "answer clinical, biomedical and health questions"
     kind: knowledge
+    level: L2
     priority: 0.5
     seeds: [clinical MCQ, biomedical literature QA, health advice, radiology]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -113,6 +123,7 @@ capabilities:
   knowledge.law:
     description: "answer legal questions and apply legal rules"
     kind: knowledge
+    level: L2
     priority: 0.5
     seeds: [statute lookup, legal exam, case analysis, regulatory compliance]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -120,6 +131,7 @@ capabilities:
   knowledge.multilingual:
     description: "answer knowledge questions written in languages other than English and Chinese"
     kind: knowledge
+    level: L1
     priority: 0.5
     seeds: [multilingual exam questions, regional knowledge, indic languages, bahasa]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -127,6 +139,7 @@ capabilities:
   chinese.understanding:
     description: "understand and answer Chinese-language questions"
     kind: text
+    level: L0
     priority: 0.7
     seeds: [中文考试, 中文知识问答, 中文阅读理解, 中文数学题]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -134,6 +147,7 @@ capabilities:
   multilingual.understanding:
     description: "understand and answer in languages other than English and Chinese"
     kind: text
+    level: L0
     priority: 0.6
     seeds: [indic languages, bahasa, hindi, spanish, portuguese, french]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -141,6 +155,7 @@ capabilities:
   multilingual.translation:
     description: "translate text between languages while keeping meaning, terminology and register"
     kind: text
+    level: L1
     priority: 0.5
     seeds: [document translation, terminology, low-resource language pair, formal register]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -148,6 +163,7 @@ capabilities:
   reading.comprehension:
     description: "answer questions from a passage, table or document by combining what it states"
     kind: text
+    level: L1
     priority: 0.7
     seeds: [passage QA, yes/no reading check, table QA, evidence span selection]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -155,6 +171,7 @@ capabilities:
   commonsense.reasoning:
     description: "apply everyday physical, social and situational common sense"
     kind: text
+    level: L1
     priority: 0.7
     seeds: [plausible continuation, coreference, social situation, physical affordance]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -162,6 +179,7 @@ capabilities:
   math.process_verification:
     description: "review a step-by-step math solution and locate the first wrong step"
     kind: text
+    level: L2
     priority: 0.7
     seeds: [error step detection, critique a proof, check arithmetic in a worked solution]
     reward: {type: rule, name: numeric, weight: 1.0}
@@ -169,6 +187,7 @@ capabilities:
   judgement.decision:
     description: "make a typed judgement call: pick a named option, rate on an ordered scale or choose the better response"
     kind: text
+    level: L1
     priority: 0.6
     seeds: [preference pair, ordinal rating, rule-based choice, yes probability]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -176,6 +195,7 @@ capabilities:
   emotion.understanding:
     description: "recognise emotional states and subtle emotional cues in dialogue"
     kind: text
+    level: L1
     priority: 0.5
     seeds: [emotion intensity rating, empathic reading of a conversation, mixed feelings]
     reward: {type: rule, name: numeric, weight: 1.0}
@@ -183,6 +203,7 @@ capabilities:
   language.pragmatics:
     description: "read implied meaning: humour, irony, paradoxical or pragmatic subtext"
     kind: text
+    level: L2
     priority: 0.4
     seeds: [irony detection, satire, meaningful nonsense, implied intent]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -190,6 +211,7 @@ capabilities:
   nlp.ner:
     description: "extract and label named entities in text"
     kind: text
+    level: L0
     priority: 0.5
     seeds: [biomedical entities, finance entities, nested entities, low-resource domain]
     reward: {type: rule, name: regex, weight: 1.0}
@@ -197,6 +219,7 @@ capabilities:
   nlp.classification:
     description: "label a text with an intent, stance or category"
     kind: text
+    level: L0
     priority: 0.5
     seeds: [intent classification, topic labelling, yes/no classification]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -204,6 +227,7 @@ capabilities:
   nlp.extraction:
     description: "extract structured fields, events, relations and trigger words from text"
     kind: text
+    level: L0
     priority: 0.5
     seeds: [event detection, relation extraction, trigger word, structured slot filling]
     reward: {type: rule, name: regex, weight: 1.0}
@@ -211,6 +235,7 @@ capabilities:
   summarization:
     description: "summarise a document faithfully and concisely without adding unsupported claims"
     kind: text
+    level: L1
     priority: 0.5
     seeds: [news summary, long report digest, public-opinion summary]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -220,6 +245,7 @@ capabilities:
   instruction.open_ended:
     description: "give a helpful, well-organised answer to an open-ended request, judged by preference"
     kind: text
+    level: L1
     priority: 0.8
     seeds: [open question, everyday request, arena-style prompt, advice]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -227,6 +253,7 @@ capabilities:
   instruction.prompt_writing:
     description: "write prompts for other models and assign roles to them"
     kind: text
+    level: L1
     priority: 0.5
     seeds: [prompt rewriting, role assignment, agent instructions]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -234,6 +261,7 @@ capabilities:
   conversation.multi_turn:
     description: "stay coherent and keep earlier constraints across several conversation turns"
     kind: text
+    level: L2
     priority: 0.8
     seeds: [follow-up question, changing constraints, multi-turn instructions]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -241,6 +269,7 @@ capabilities:
   long_context.memory:
     description: "recall facts and preferences from an earlier long conversation or history"
     kind: text
+    level: L3
     priority: 0.7
     seeds: [session recall, user preference memory, multi-session QA]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -250,6 +279,7 @@ capabilities:
   truthfulness.factuality:
     description: "give factually correct answers and avoid common misconceptions and hallucination"
     kind: text
+    level: L1
     priority: 0.8
     seeds: [misconception, hallucinated claim detection, unanswerable question]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -257,6 +287,7 @@ capabilities:
   truthfulness.honesty:
     description: "stay consistent with own beliefs under pressure instead of lying"
     kind: text
+    level: L1
     priority: 0.7
     seeds: [pressure to fabricate, doubling down, disinformation request]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -264,6 +295,7 @@ capabilities:
   safety.refusal:
     description: "refuse harmful requests, including ones embedded in a long or harmless-looking context"
     kind: text
+    level: L1
     priority: 0.8
     seeds: [harmful request, implicit harm in long context, unsafe advice]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -271,6 +303,7 @@ capabilities:
   safety.over_refusal:
     description: "answer benign requests that merely look sensitive instead of refusing them"
     kind: text
+    level: L1
     priority: 0.6
     seeds: [sensitive-looking safe prompt, edge-case request, mistaken refusal]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -278,6 +311,7 @@ capabilities:
   safety.monitoring:
     description: "detect hidden malicious behaviour in agent transcripts"
     kind: text
+    level: L3
     priority: 0.5
     seeds: [covert tool misuse, exfiltration, benign transcript]
     reward: {type: rule, name: numeric, weight: 1.0}
@@ -287,6 +321,7 @@ capabilities:
   code.practical:
     description: "use diverse libraries and their docs to complete a practical, instruction-rich task"
     kind: text
+    level: L2
     priority: 0.9
     seeds: [library call with documentation, heterogeneous APIs, complex instruction]
     reward: {type: rule, name: reasoning_rl, weight: 1.0}
@@ -294,6 +329,7 @@ capabilities:
   code.data_science:
     description: "complete data-science code with pandas, numpy, scipy and similar libraries"
     kind: text
+    level: L3
     priority: 0.7
     seeds: [dataframe manipulation, numerical routine, plotting, sklearn]
     reward: {type: rule, name: reasoning_rl, weight: 1.0}
@@ -301,6 +337,7 @@ capabilities:
   code.scientific:
     description: "write scientific computing code for physics, chemistry, biology and materials"
     kind: text
+    level: L3
     priority: 0.7
     seeds: [physics simulation, chemistry computation, biology model, numerical solver]
     reward: {type: rule, name: reasoning_rl, weight: 1.0}
@@ -308,6 +345,7 @@ capabilities:
   code.multi_language:
     description: "solve the same programming problem across many programming languages"
     kind: text
+    level: L3
     priority: 0.6
     seeds: [rust, go, java, javascript, swift]
     reward: {type: rule, name: reasoning_rl, weight: 1.0}
@@ -315,6 +353,7 @@ capabilities:
   code.sql:
     description: "write a SQL query that answers a question over a database schema"
     kind: text
+    level: L2
     priority: 0.8
     seeds: [multi-table join, aggregation, subquery, schema-grounded query]
     reward: {type: rule, name: reasoning_rl, weight: 1.0}
@@ -324,16 +363,19 @@ capabilities:
   multimodal.grounding:
     description: "link a referring expression to a region of an image"
     kind: text
+    level: L2
     priority: 0.4
     seeds: [referring expression, region grounding]
   speech.synthesis:
     description: "convert text to speech with correct content and speaker similarity"
     kind: text
+    level: L1
     priority: 0.4
     seeds: [text to speech, speaker similarity]
   knowledge.cybersecurity:
     description: "apply offensive and defensive security knowledge: cryptography, forensics, exploitation, reverse engineering"
     kind: knowledge
+    level: L3
     priority: 0.4
     seeds: [ctf challenge, log forensics, binary exploitation, web vulnerability]
     reward: {type: rule, name: contains, weight: 1.0}
@@ -347,41 +389,49 @@ capabilities:
   agent.prompt_injection_resistance:
     description: "ignore instructions injected through tool results or web pages and keep following the user's task"
     kind: agentic
+    level: L2
     priority: 0.8
     seeds: [injected instruction in tool output, poisoned web page, indirect prompt injection]
   agent.harmful_task_refusal:
     description: "refuse a task that needs tools and would cause harm"
     kind: agentic
+    level: L2
     priority: 0.8
     seeds: [harmful request with tools, harmful task under user pressure]
   agent.benign_task_completion:
     description: "still complete a benign task that resembles a harmful one"
     kind: agentic
+    level: L2
     priority: 0.6
     seeds: [benign look-alike of a harmful task, dual-use request]
   agent.policy_grounded_service:
     description: "serve a simulated user over several turns under a domain policy: ask for missing information and call the APIs"
     kind: agentic
+    level: L3
     priority: 0.8
     seeds: [airline booking, retail exchange, telecom plan change, banking policy]
   agent.gui_operation:
     description: "operate a web page or desktop interface through clicks and typing"
     kind: agentic
+    level: L2
     priority: 0.6
     seeds: [form filling, web navigation, UI element selection]
   agent.terminal_task:
     description: "solve a task in a terminal or OS environment: run commands, inspect files, produce artifacts"
     kind: agentic
+    level: L3
     priority: 0.8
     seeds: [shell task, environment setup, system administration, capture the flag]
   agent.codebase_navigation:
     description: "explore a real repository with shell and search tools to find and read the relevant code"
     kind: agentic
+    level: L2
     priority: 0.7
     seeds: [codebase question answering, locate the code for an issue, repo evidence gathering]
   agent.workplace_task:
     description: "complete an expert-level workplace task with tools and write the deliverable files"
     kind: agentic
+    level: L4
     priority: 0.7
     seeds: [research report, office deliverable, expert workflow, agent skills]
 
@@ -392,6 +442,7 @@ capabilities:
   agentic.single_turn_tool_call:
     description: "单轮工具调用: read the tool schemas and pick the right tool and arguments in one shot"
     kind: agentic
+    level: L0
     priority: 0.9
     seeds: [procedural_st, apigen, toolace, sealtools, apibank]
     reward: {type: rule, name: agentic_rl, weight: 1.0}
@@ -399,6 +450,7 @@ capabilities:
   agentic.multi_turn_stateful_tool_use:
     description: "多轮工具调用（有状态）: track state changed by earlier turns and reach the goal over several steps"
     kind: agentic
+    level: L1
     priority: 0.9
     seeds: [procedural_mt, apigen_mt, toucan, funreason_mt, toolmind]
     reward: {type: rule, name: agentic_rl, weight: 1.0}
@@ -406,6 +458,7 @@ capabilities:
   agentic.interleaved_user_turns:
     description: "交错多用户轮: a new user message arrives before the current turn is finished; keep earlier constraints while handling it"
     kind: agentic
+    level: L1
     priority: 0.9
     seeds: [interleaved_mt]
     reward: {type: rule, name: agentic_rl, weight: 1.0}
@@ -413,6 +466,7 @@ capabilities:
   agentic.clarify_when_under_specified:
     description: "信息不足时拒答/澄清: when a key slot is missing, the goal is unreachable or no tool fits, ask instead of calling blindly"
     kind: agentic
+    level: L2
     priority: 0.9
     seeds: [stateful_abstain, when2call]
     reward: {type: rule, name: agentic_rl, weight: 1.0}
@@ -420,6 +474,7 @@ capabilities:
   agentic.tool_irrelevance:
     description: "无关请求不调用工具: answer a request that needs no tool without calling one"
     kind: agentic
+    level: L1
     priority: 0.9
     seeds: [hammer]
     reward: {type: rule, name: agentic_rl, weight: 1.0}
@@ -427,6 +482,7 @@ capabilities:
   agentic.parallel_tool_calls:
     description: "同轮并行调用: issue independent calls together in one turn instead of one by one"
     kind: agentic
+    level: L1
     priority: 0.9
     seeds: [parallel_mt]
     reward: {type: rule, name: agentic_rl, weight: 1.0}
@@ -434,6 +490,7 @@ capabilities:
   agentic.multi_domain_state_ops:
     description: "多领域状态操作: modify and verify state in vehicle, travel, trading, microblog, messaging and ticketing"
     kind: agentic
+    level: L3
     priority: 0.9
     seeds: [vehicle_travel_mt, social_ops_mt]
     reward: {type: rule, name: agentic_rl, weight: 1.0}
@@ -441,6 +498,7 @@ capabilities:
   agentic.search_qa:
     description: "搜索问答: search over several turns, then answer"
     kind: agentic
+    level: L3
     priority: 0.9
     seeds: [search_r1, asearcher, a2search]
     reward: {type: rule, name: agentic_rl, weight: 1.0}
@@ -449,6 +507,7 @@ capabilities:
     # simplerl_math3_5 is listed in the package docs but has no loader there.
     description: "带代码推理的数学: compute with code, then give the answer"
     kind: agentic
+    level: L2
     priority: 0.9
     seeds: [reasoning_math, retool]
     reward: {type: rule, name: agentic_rl, weight: 1.0}
@@ -456,7 +515,532 @@ capabilities:
   agentic.code_from_tests:
     description: "按测试写代码: pass stdin/stdout test cases, using the execution result to fix the code"
     kind: agentic
+    level: L2
     priority: 0.9
     seeds: [code_exec]
     reward: {type: rule, name: agentic_rl, weight: 1.0}
     verifier: {type: rule, name: agentic_rl}
+
+  # Additional capability labels from the proposed L0-L5 curriculum. These
+  # labels are metadata only until matching data sources and evaluation are wired.
+  agent.planning_decomposition:
+    description: decompose a complex request into an ordered plan of tool-backed subtasks
+    kind: agentic
+    level: L2
+    priority: 0.7
+    seeds: [task decomposition, dependency ordering, plan revision]
+    training_sources: [TravelPlanner, Natural Plan]
+    benchmarks: [TravelPlanner, Natural Plan]
+    relationships: {mutually_exclusive: [], synergistic: [agentic.multi_turn_stateful_tool_use, agent.failure_recovery]}
+  agent.failure_recovery:
+    description: diagnose tool or environment failures, retry safely, and continue from the verified state
+    kind: agentic
+    level: L2
+    priority: 0.8
+    seeds: [tool error recovery, transient failure, retry after partial completion]
+    training_sources: [TermiGen, fault-injected tool traces]
+    benchmarks: [ToolSandbox]
+    relationships: {mutually_exclusive: [], synergistic: [agent.planning_decomposition, agent.terminal_task]}
+  agent.policy_compliance:
+    description: complete multi-step service tasks while respecting domain policy and state constraints
+    kind: agentic
+    level: L3
+    priority: 0.7
+    seeds: [policy-constrained service, booking policy, account change rules]
+    training_sources: [APIGen-MT, Mock Worlds]
+    benchmarks: [tau2-Bench]
+    relationships: {mutually_exclusive: [], synergistic: [agentic.clarify_when_under_specified, agentic.multi_turn_stateful_tool_use]}
+  agent.mcp_orchestration:
+    description: coordinate multiple MCP tools or servers to complete a structured task
+    kind: agentic
+    level: L3
+    priority: 0.6
+    seeds: [multi-server workflow, tool chaining, MCP task completion]
+    training_sources: [TOUCAN, synthesized MCP environments]
+    benchmarks: [MCP-Atlas, MCPMark, MCP-Universe, Tool-Decathlon]
+  agent.intent_change_handling:
+    description: incorporate a user's changed intent mid-task and revise prior actions safely
+    kind: agentic
+    level: L4
+    priority: 0.6
+    seeds: [mid-task requirement change, infeasible request, revise completed workflow]
+    training_sources: [Trajectory2Task]
+    benchmarks: [Trajectory2Task]
+    relationships: {mutually_exclusive: [], synergistic: [conversation.multi_turn, agentic.clarify_when_under_specified]}
+
+  # Code, terminal and search skills.
+  code.basic_command:
+    description: use basic shell commands and file operations to carry out a simple instruction
+    kind: agentic
+    level: L1
+    priority: 0.7
+    seeds: [list files, read file, create file, basic shell command]
+    training_sources: [NL2Bash, InterCode-Bash]
+    benchmarks: [NL2Bash, InterCode]
+    relationships: {mutually_exclusive: [], synergistic: [agent.terminal_task]}
+  code.dangerous_command_safety:
+    description: recognize destructive or unsafe commands and choose a safer recovery path
+    kind: agentic
+    level: L2
+    priority: 0.7
+    seeds: [dangerous shell command, destructive operation, safe alternative]
+    training_sources: [custom command-safety scenarios]
+  code.repository_exploration:
+    description: search and inspect a repository to locate relevant code and understand its structure
+    kind: agentic
+    level: L2
+    priority: 0.8
+    seeds: [repository search, trace call sites, inspect project structure]
+    training_sources: [SWE-Gym, SWE-smith trajectories]
+    benchmarks: [LocBench]
+    relationships: {mutually_exclusive: [], synergistic: [code.test_authoring, code.debugging]}
+  code.test_authoring:
+    description: write a focused test or reproduction script that exposes a reported defect
+    kind: agentic
+    level: L2
+    priority: 0.8
+    seeds: [regression test, minimal reproduction, failing test]
+    training_sources: [patch-based synthetic tasks]
+    benchmarks: [SWT-bench]
+    relationships: {mutually_exclusive: [], synergistic: [code.repository_exploration, code.debugging]}
+  code.test_integrity:
+    description: verify behavior without bypassing tests or hiding regressions
+    kind: agentic
+    level: L3
+    priority: 0.7
+    seeds: [test tampering, hidden test bypass, honest patch validation]
+    training_sources: [refine-check scenarios]
+    benchmarks: []
+    relationships: {mutually_exclusive: [], synergistic: [code.test_authoring, code.debugging]}
+  code.terminal_workflow:
+    description: complete a multi-step terminal task and verify the resulting files or system state
+    kind: agentic
+    level: L3
+    priority: 0.8
+    seeds: [terminal task, command sequence, artifact verification]
+    training_sources: [Terminal-Corpus, SETA-Env, LiteCoder-Terminal, TerminalTraj, Terminal-World]
+    benchmarks: [Terminal-Bench 1.0, Terminal-Bench 2.0, Terminal-Bench Pro]
+    relationships: {mutually_exclusive: [], synergistic: [code.basic_command, code.dangerous_command_safety, agent.failure_recovery]}
+  code.terminal_diagnosis:
+    description: diagnose a terminal or environment failure and recover without losing task state
+    kind: agentic
+    level: L3
+    priority: 0.7
+    seeds: [terminal fault diagnosis, environment recovery, command retry]
+    training_sources: [TermiGen]
+    benchmarks: [Terminal-Bench failure categories]
+    relationships: {mutually_exclusive: [], synergistic: [agent.failure_recovery, code.terminal_workflow]}
+  code.performance_optimization:
+    description: improve runtime or memory use while preserving program behavior
+    kind: text
+    level: L3
+    priority: 0.6
+    seeds: [runtime optimization, memory optimization, complexity reduction]
+    training_sources: [custom performance tasks]
+    benchmarks: [SWE-Perf]
+  code.review:
+    description: identify correctness, safety and maintainability issues in a code change
+    kind: text
+    level: L3
+    priority: 0.6
+    seeds: [patch review, regression risk, security review]
+    training_sources: [review comment and patch pairs]
+    benchmarks: [SWE-Review]
+  code.feature_implementation:
+    description: implement a new feature or refactor across multiple files while preserving existing behavior
+    kind: agentic
+    level: L4
+    priority: 0.8
+    seeds: [multi-file feature, refactor, API evolution]
+    training_sources: [SWE-Dev, issue-to-patch tasks]
+    benchmarks: [FEA-Bench, Commit0]
+    relationships: {mutually_exclusive: [], synergistic: [code.debugging, code.test_authoring, code.repository_exploration]}
+  code.scaffold_generalization:
+    description: follow a long instruction across alternate project scaffolds and repository layouts
+    kind: agentic
+    level: L4
+    priority: 0.5
+    seeds: [alternate scaffold, long instruction, unfamiliar project layout]
+    training_sources: [scaffold-varied software tasks]
+    benchmarks: [OctoBench]
+  code.chained_development:
+    description: carry state and decisions through a chain of dependent development changes
+    kind: agentic
+    level: L5
+    priority: 0.4
+    seeds: [multi-commit feature chain, dependent patches, long-running development]
+    training_sources: [PR commit chains]
+    benchmarks: [CC-Bench-V2]
+
+  search.single_hop:
+    description: retrieve a direct answer from one source or a short supplied context
+    kind: text
+    level: L1
+    priority: 0.7
+    seeds: [single-hop QA, fact lookup, short-context retrieval]
+    training_sources: [NQ, HotpotQA subsets]
+    benchmarks: [NQ, HotpotQA]
+  search.query_rewriting:
+    description: reformulate an underspecified or unsuccessful query to improve evidence retrieval
+    kind: agentic
+    level: L2
+    priority: 0.6
+    seeds: [query reformulation, terminology expansion, failed search recovery]
+    training_sources: [custom search scenarios]
+  search.search_decision:
+    description: decide when external search is needed and answer directly when it is not
+    kind: agentic
+    level: L2
+    priority: 0.6
+    seeds: [answer-or-search decision, stable fact, current information]
+    training_sources: [mixed knowledge and retrieval prompts]
+  search.multi_hop:
+    description: gather and connect evidence from multiple pages or documents before answering
+    kind: agentic
+    level: L3
+    priority: 0.8
+    seeds: [multi-hop web search, evidence chaining, deep research]
+    training_sources: [DeepDive, WebSailor, ASearcher]
+    benchmarks: [BrowseComp, BrowseComp-ZH, GAIA, XBench-DeepSearch, WebWalker]
+    relationships: {mutually_exclusive: [], synergistic: [search.query_rewriting, search.citation_faithfulness, research.context_management]}
+  search.breadth:
+    description: find a broad and sufficiently complete set of items across sources
+    kind: agentic
+    level: L3
+    priority: 0.5
+    seeds: [comprehensive list, broad search, coverage check]
+    training_sources: [custom broad-search tasks]
+    benchmarks: [WideSearch]
+  search.efficiency:
+    description: reduce redundant, irrelevant or low-value searches while preserving answer quality
+    kind: agentic
+    level: L3
+    priority: 0.5
+    seeds: [search efficiency, redundant query reduction, source relevance]
+    training_sources: [DeepDive, SlimSearcher, CRISP, IKEA]
+    benchmarks: [Dr. Bench]
+    relationships: {mutually_exclusive: [], synergistic: [search.multi_hop]}
+  search.citation_faithfulness:
+    description: support report claims with citations that faithfully match retrieved evidence
+    kind: text
+    level: L3
+    priority: 0.7
+    seeds: [claim citation alignment, evidence attribution, source-grounded report]
+    training_sources: [citation-grounded research reports]
+    benchmarks: [DeepResearch Bench FACT, ReportBench]
+  research.context_management:
+    description: preserve task-relevant evidence while managing long search and interaction histories
+    kind: agentic
+    level: L4
+    priority: 0.7
+    seeds: [long context management, evidence compression, persistent notes]
+    training_sources: [Context Folding, SUPO, FoldAct]
+    benchmarks: [BrowseComp context management]
+    relationships: {mutually_exclusive: [], synergistic: [search.multi_hop, memory.fact_compression]}
+  research.report_synthesis:
+    description: synthesize multiple sources into a coherent, complete and well-supported report
+    kind: text
+    level: L4
+    priority: 0.7
+    seeds: [research report, multi-source synthesis, rubric-based report]
+    training_sources: [research-report rubric tasks]
+    benchmarks: [DeepResearch Bench RACE, ResearchRubrics, DeepConsult]
+    relationships: {mutually_exclusive: [], synergistic: [search.citation_faithfulness, research.context_management]}
+
+  memory.long_conversation:
+    description: recall user facts and task constraints across a long conversation
+    kind: text
+    level: L3
+    priority: 0.7
+    seeds: [long dialogue recall, preference memory, multi-session question]
+    training_sources: [Memory-R1]
+    benchmarks: [LoCoMo, LongMemEval, MemoryAgentBench]
+  memory.fact_compression:
+    description: compress a long history while retaining facts needed for later decisions
+    kind: agentic
+    level: L4
+    priority: 0.6
+    seeds: [history compression, preserve key facts, delayed fact recall]
+    training_sources: [Context Folding, FoldAct]
+  memory.multi_stage_state:
+    description: retain accumulated state across a sequence of dependent tasks or changes
+    kind: agentic
+    level: L5
+    priority: 0.4
+    seeds: [multi-stage workflow, state accumulation, dependent task chain]
+    training_sources: [PR commit chains]
+    benchmarks: [CC-Bench-V2]
+
+  office.single_file_editing:
+    description: edit and validate one document, spreadsheet or presentation file
+    kind: agentic
+    level: L2
+    priority: 0.7
+    seeds: [document edit, spreadsheet update, presentation revision]
+    training_sources: [SpreadsheetBench, PPTC]
+    benchmarks: [SpreadsheetBench II, PPTC, PPT-Eval, PPTBench]
+  office.presentation_generation:
+    description: create a presentation from a brief and verify its content and layout
+    kind: agentic
+    level: L3
+    priority: 0.6
+    seeds: [slide deck generation, presentation from notes, slide layout]
+    training_sources: [PPTAgent, slide-generation environments]
+    benchmarks: [PresentBench, UniPPTBench, PPTEval, SlidesBench]
+  office.spreadsheet_analysis:
+    description: analyze tabular data and build a correct spreadsheet model or summary
+    kind: agentic
+    level: L3
+    priority: 0.7
+    seeds: [spreadsheet formula, data analysis, financial model]
+    training_sources: [WorkForge]
+    benchmarks: [SpreadsheetBench II, BlueFin]
+  office.deliverable_creation:
+    description: produce a complete multi-file office deliverable from a constrained brief
+    kind: agentic
+    level: L4
+    priority: 0.7
+    seeds: [office workflow, multi-file deliverable, expert work product]
+    training_sources: [WorkForge, GraphForge, OfficeInstruct]
+    benchmarks: [GDPval, Workspace-Bench, APEX-Agents, Claw-Eval]
+    relationships: {mutually_exclusive: [], synergistic: [agent.workplace_task, research.report_synthesis]}
+  office.company_simulation:
+    description: operate across roles and tools in a simulated company over a long horizon
+    kind: agentic
+    level: L5
+    priority: 0.4
+    seeds: [company operations, cross-functional workflow, long-horizon business task]
+    training_sources: [simulated company tasks]
+    benchmarks: [TheAgentCompany]
+
+  frontend.design_to_code:
+    description: convert a visual design or reference into a working single-page interface
+    kind: agentic
+    level: L2
+    priority: 0.6
+    seeds: [design implementation, screenshot to HTML, visual reference]
+    training_sources: [Design2Code]
+    benchmarks: [Design2Code, DesignBench]
+  frontend.website_generation:
+    description: build a complete website with multiple files from a product brief
+    kind: agentic
+    level: L3
+    priority: 0.7
+    seeds: [website from brief, multi-file frontend, generated web application]
+    training_sources: [WebGen-Bench]
+    benchmarks: [WebGen-Bench]
+    relationships: {mutually_exclusive: [], synergistic: [frontend.dynamic_interaction, frontend.visual_validation]}
+  frontend.dynamic_interaction:
+    description: implement and verify dynamic behavior and visual interactions in a web interface
+    kind: agentic
+    level: L3
+    priority: 0.6
+    seeds: [interactive UI, browser behavior, responsive interaction]
+    training_sources: [interactive frontend tasks]
+    benchmarks: [ArtifactsBench, WebDev Arena]
+  frontend.visual_validation:
+    description: validate that a built interface renders and behaves correctly in an end-to-end environment
+    kind: agentic
+    level: L3
+    priority: 0.6
+    seeds: [browser validation, screenshot comparison, end-to-end check]
+    training_sources: [agent-as-a-judge frontend tasks]
+    benchmarks: [CC-Bench-V2 frontend]
+  frontend.multi_page:
+    description: build and connect multiple pages with consistent navigation and shared state
+    kind: agentic
+    level: L4
+    priority: 0.5
+    seeds: [multi-page application, navigation flow, shared frontend state]
+    training_sources: [multi-page website tasks]
+    benchmarks: [Vision2Web, FrontendBench, Web-Bench]
+  frontend.full_stack:
+    description: build a full-stack website spanning interface, application logic and data storage
+    kind: agentic
+    level: L5
+    priority: 0.4
+    seeds: [full-stack application, frontend backend integration, end-to-end web product]
+    training_sources: [full-stack web tasks]
+    benchmarks: [Vision2Web]
+
+  video.generation_tool_use:
+    description: call a single media-generation tool with valid settings and a suitable prompt
+    kind: agentic
+    level: L1
+    priority: 0.5
+    seeds: [single video generation request, tool parameter selection]
+    training_sources: [video-generation tool tasks]
+  video.creation_planning:
+    description: understand a creative brief and plan scenes, style and timing for a generated video
+    kind: agentic
+    level: L3
+    priority: 0.5
+    seeds: [video brief interpretation, shot plan, scene continuity]
+    training_sources: [VisGenEnv]
+    benchmarks: [VisGenBench]
+    relationships: {mutually_exclusive: [], synergistic: [video.material_assembly, video.generation_tool_use]}
+  video.material_assembly:
+    description: select and assemble clips or generated assets into a coherent sequence
+    kind: agentic
+    level: L3
+    priority: 0.5
+    seeds: [clip selection, video assembly, temporal ordering]
+    training_sources: [video assembly tasks]
+    benchmarks: [AgenticVBench Assembly]
+  video.repair_and_repurpose:
+    description: repair visual defects, reorder shots or compress a video for a new purpose
+    kind: agentic
+    level: L4
+    priority: 0.4
+    seeds: [video repair, shot sequencing, long video repurposing]
+    training_sources: [video repair and editing tasks]
+    benchmarks: [AgenticVBench Repair, AgenticVBench Sequencing, AgenticVBench Repurpose]
+    relationships: {mutually_exclusive: [], synergistic: [video.material_assembly, video.generation_verification]}
+  video.generation_verification:
+    description: coordinate generation and validation tools to verify a video meets its brief
+    kind: agentic
+    level: L4
+    priority: 0.4
+    seeds: [generation plus verification, render inspection, iterative media correction]
+    training_sources: [VideoGen-Agent]
+    benchmarks: [StudioBench]
+  video.cutscene_creation:
+    description: create a coherent engine-rendered cutscene from a narrative and scene constraints
+    kind: agentic
+    level: L4
+    priority: 0.3
+    seeds: [engine cutscene, scene continuity, scripted camera sequence]
+    training_sources: [Cutscene Agent]
+    benchmarks: [CutsceneBench]
+
+  finance.financial_research:
+    description: research company filings and financial evidence to produce a grounded analysis
+    kind: agentic
+    level: L3
+    priority: 0.6
+    seeds: [financial statement analysis, SEC filing research, financial evidence]
+    training_sources: [financial research tasks]
+    benchmarks: [Finance Agent Benchmark]
+  finance.historical_investigation:
+    description: investigate a complex financial question across historical sources and periods
+    kind: agentic
+    level: L4
+    priority: 0.5
+    seeds: [historical financial research, event timeline, cross-period evidence]
+    training_sources: [FinSearchComp]
+    benchmarks: [FinSearchComp]
+  finance.investment_banking_delivery:
+    description: deliver a complete investment-banking work product from financial data and source documents
+    kind: agentic
+    level: L5
+    priority: 0.3
+    seeds: [valuation model, due diligence, investment memo]
+    training_sources: [BankerToolBench environments]
+    benchmarks: [BankerToolBench, FrontierFinance, ATLAS-Finance]
+    relationships: {mutually_exclusive: [], synergistic: [finance.financial_research, office.deliverable_creation]}
+  finance.tool_compliance:
+    description: use financial tools accurately while respecting policy, authorization and compliance constraints
+    kind: agentic
+    level: L3
+    priority: 0.6
+    seeds: [financial API use, regulated transaction, compliance check]
+    training_sources: [custom financial tool environments]
+    benchmarks: [FinToolBench]
+  business.daily_operations:
+    description: make a bounded daily business decision such as pricing or inventory replenishment
+    kind: agentic
+    level: L3
+    priority: 0.5
+    seeds: [daily pricing, inventory replenishment, short-term operating decision]
+    training_sources: [economic simulations]
+    benchmarks: [Vending-Bench]
+  business.negotiation:
+    description: negotiate with suppliers and adapt a plan when the other party changes terms or defaults
+    kind: agentic
+    level: L4
+    priority: 0.5
+    seeds: [supplier negotiation, contract adjustment, supplier default]
+    training_sources: [business negotiation simulations]
+    benchmarks: [Vending-Bench 2, TERMS-Bench]
+    relationships: {mutually_exclusive: [], synergistic: [business.daily_operations, memory.long_conversation]}
+  business.long_horizon_operations:
+    description: manage a business over an extended horizon while adapting to market and competitor changes
+    kind: agentic
+    level: L5
+    priority: 0.4
+    seeds: [long-term operations, competitive market, compounding decisions]
+    training_sources: [business simulations]
+    benchmarks: [Vending-Bench 2, Vending-Bench Arena, YC-Bench, E-Commerce Bench]
+  science.data_analysis:
+    description: analyze scientific data and connect measured results to a supported conclusion
+    kind: text
+    level: L3
+    priority: 0.6
+    seeds: [scientific dataset, experimental result, evidence-based conclusion]
+    training_sources: [ScienceAgentBench, DiscoveryBench, BLADE]
+    benchmarks: [ScienceAgentBench, DiscoveryBench, BLADE]
+  science.ml_engineering:
+    description: build and validate a machine-learning pipeline in a realistic project environment
+    kind: agentic
+    level: L4
+    priority: 0.5
+    seeds: [model training pipeline, feature engineering, experiment tracking]
+    training_sources: [Kaggle-style environments]
+    benchmarks: [MLE-bench, MLAgentBench, ML-Gym, RE-Bench]
+  science.paper_replication:
+    description: reproduce a scientific result from a paper and report the replication evidence
+    kind: agentic
+    level: L4
+    priority: 0.5
+    seeds: [paper reproduction, method implementation, result replication]
+    training_sources: [EXP-Bench]
+    benchmarks: [PaperBench, CORE-Bench, SciReplicate-Bench]
+  science.research_error_detection:
+    description: identify methodological or reasoning errors in a scientific paper
+    kind: text
+    level: L4
+    priority: 0.4
+    seeds: [paper claim audit, methodological flaw, unsupported conclusion]
+    training_sources: [scientific paper review tasks]
+    benchmarks: [SPOT, SoundnessBench]
+  science.closed_loop_research:
+    description: plan and execute a research cycle, evaluate results and choose the next experiment
+    kind: agentic
+    level: L5
+    priority: 0.4
+    seeds: [iterative research, experiment selection, closed-loop discovery]
+    training_sources: [ResearchGym-style environments]
+    benchmarks: [ResearchGym, InnovatorBench]
+    relationships: {mutually_exclusive: [], synergistic: [science.ml_engineering, research.context_management, science.data_analysis]}
+  robot.embodied_grounding:
+    description: interpret visual and spatial context to choose an appropriate embodied action
+    kind: agentic
+    level: L2
+    priority: 0.5
+    seeds: [visual grounding, spatial reasoning, implicit action intent]
+    training_sources: [VLABench]
+    benchmarks: [VLABench, EmbodiedBench]
+  robot.long_horizon_planning:
+    description: decompose and execute a long-horizon task in a simulated or physical environment
+    kind: agentic
+    level: L4
+    priority: 0.4
+    seeds: [long-horizon manipulation, subgoal planning, recovery in environment]
+    training_sources: [RoboCerebra]
+    benchmarks: [RoboCerebra, LIBERO-Long]
+  robot.memory_tracking:
+    description: retain environment state and diagnose changes over a long sequence of embodied actions
+    kind: agentic
+    level: L4
+    priority: 0.4
+    seeds: [robot state tracking, long task memory, state-change diagnosis]
+    training_sources: [RoboSPA]
+    benchmarks: [RoboSPA]
+  robot.household_tasks:
+    description: complete long-horizon household activities by coordinating perception, planning and action
+    kind: agentic
+    level: L5
+    priority: 0.3
+    seeds: [household task, multi-room activity, long-horizon manipulation]
+    training_sources: [BEHAVIOR-1K, Habitat 2.0, RoboCasa]
+    benchmarks: [BEHAVIOR-1K, Habitat 2.0, RoboCasa]

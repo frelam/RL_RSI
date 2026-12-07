@@ -224,6 +224,7 @@ class DataPipeline:
             work_dir=self.runtime.artifacts.stage_dir(round_no, "task-data"),
             plan=plan,
             rng=self.runtime.rng("task-data", task.id, round_no),
+            target_distribution=dict(plan.metadata.get("target_distribution") or {}),
         )
         samples: list[DataSample] = []
         for request in plan.requests:

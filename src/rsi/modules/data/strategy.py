@@ -53,6 +53,7 @@ class StrategyReview:
     iterations: list[dict[str, Any]] = field(default_factory=list)
     added: list[str] = field(default_factory=list)
     reason: str = ""
+    excluded_gap: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -65,6 +66,7 @@ class StrategyReview:
             "iterations": list(self.iterations),
             "added": list(self.added),
             "reason": self.reason,
+            "excluded_gap": self.excluded_gap,
         }
 
 
@@ -78,11 +80,15 @@ class DatasetStrategy:
     review: StrategyReview
     count: int
     task_id: str = ""
+    task_level: str = ""
+    task_curriculum: list[dict[str, Any]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
     def summary(self) -> dict[str, Any]:
         return {
             "task": self.task_id,
+            "task_level": self.task_level,
+            "task_curriculum": list(self.task_curriculum),
             "count": self.count,
             "target": self.target.as_dict(),
             "candidates": list(self.candidates),
@@ -94,6 +100,7 @@ class DatasetStrategy:
             "uncovered": list(self.selection.uncovered),
             "gap": self.review.gap,
             "longtail_gap": self.review.longtail_gap,
+            "excluded_gap": self.review.excluded_gap,
             "accepted": self.review.accepted,
             "review": self.review.as_dict(),
             "notes": list(self.notes),
@@ -134,15 +141,22 @@ def adjust_target_distribution(
         raise ValueError("target adjustment max_shift must be positive")
 
     initial = _normalized(preset)
+    excluded = {
+        str(name)
+        for name, value in preset.items()
+        if math.isfinite(float(value)) and float(value) == 0.0
+    }
     deficit_values = {
         str(name): max(0.0, min(1.0, float(value)))
         for name, value in deficits.items()
-        if math.isfinite(float(value)) and float(value) > 0
+        if math.isfinite(float(value)) and float(value) > 0 and str(name) not in excluded
     }
     if not initial:
+        distribution = _normalized(deficit_values)
+        distribution.update({name: 0.0 for name in excluded})
         return TargetDistributionPlan(
             initial={},
-            distribution=_normalized(deficit_values),
+            distribution=distribution,
             deficits=deficit_values,
             source="defects",
             notes=["no task preset; analyzer deficits define the target"],
@@ -175,9 +189,12 @@ def adjust_target_distribution(
     if not donors:
         notes.append("every preset ability is deficient; the preset is kept as is")
 
+    distribution = _normalized(shares)
+    distribution.update({name: 0.0 for name in excluded})
+    initial.update({name: 0.0 for name in excluded})
     return TargetDistributionPlan(
         initial=initial,
-        distribution=_normalized(shares),
+        distribution=distribution,
         deficits=deficit_values,
         transfers=transfers,
         source="task",
@@ -230,6 +247,9 @@ def strategy_gap(
     return {
         "gap": float(sum(deficits.values())),
         "longtail_gap": float(sum(deficits[name] for name in longtail)),
+        "excluded_gap": float(
+            sum(max(0.0, float(actual.get(name, 0.0))) for name, value in target.items() if value <= 0)
+        ),
         "deficits": deficits,
         "longtail": longtail,
     }
@@ -261,12 +281,19 @@ def choose_fill_datasets(
         return []
     total_deficit = sum(deficits.values())
     targets = _normalized(target)
+    excluded = {
+        str(name)
+        for name, value in target.items()
+        if float(value) <= 0
+    }
     satisfied = {name: share for name, share in targets.items() if name not in deficits}
     satisfied_weight = sum(satisfied.values()) or 1.0
     used_names = {dataset.name for dataset in used}
     scored: list[tuple[float, float, DatasetSpec]] = []
     for dataset in pool:
         if dataset.name in used_names or not dataset_available(dataset):
+            continue
+        if any(dataset.abilities.get(name, 0.0) > 0 for name in excluded):
             continue
         total_coverage = sum(max(0.0, value) for value in dataset.abilities.values())
         if total_coverage <= 0:
@@ -344,6 +371,7 @@ def refine_strategy(
         accepted = (
             metrics["gap"] <= gap_tolerance
             and metrics["longtail_gap"] <= longtail_gap_tolerance
+            and metrics["excluded_gap"] <= gap_tolerance
         )
         record = {
             "attempt": attempt,
@@ -352,6 +380,7 @@ def refine_strategy(
             "ratios": dict(selection.ratios),
             "gap": metrics["gap"],
             "longtail_gap": metrics["longtail_gap"],
+            "excluded_gap": metrics["excluded_gap"],
             "accepted": accepted,
         }
         iterations.append(record)
@@ -375,6 +404,7 @@ def refine_strategy(
     accepted = (
         final["gap"] <= gap_tolerance
         and final["longtail_gap"] <= longtail_gap_tolerance
+        and final["excluded_gap"] <= gap_tolerance
     )
     reason = "within tolerance" if accepted else iterations[-1].get("reason", "")
     if not accepted and not reason:
@@ -389,6 +419,7 @@ def refine_strategy(
         iterations=iterations,
         added=added,
         reason=reason,
+        excluded_gap=final["excluded_gap"],
     )
 
 
@@ -408,7 +439,7 @@ class DataStrategyPlanner(Component):
         self.pending_priority = target_cfg.get_float("pending_priority", 0.25)
         optimize_cfg = cfg.section("optimize", required=False)
         self.max_datasets = optimize_cfg.get_int("max_datasets", 4)
-        self.diversity_weight = optimize_cfg.get_float("diversity_weight", 0.1)
+        self.diversity_weight = optimize_cfg.get_float("diversity_weight", 0.0)
         self.diversity_threshold = optimize_cfg.get_float("diversity_threshold", 0.05)
         self.diversity_floor = optimize_cfg.get_float("diversity_floor", 0.01)
         self.under_weight = optimize_cfg.get_float("under_weight", 4.0)
@@ -466,15 +497,49 @@ class DataStrategyPlanner(Component):
             number = float(value)
             if not 0 <= number <= 1:
                 raise ConfigError(f"data.strategy.task.abilities.{name} must be within [0, 1]")
-            if number > 0:
-                priorities[str(name)] = number
+            priorities[str(name)] = number
         datasets = [str(value) for value in (raw.get("datasets") or [])]
+        task_exclusions = {name for name, value in priorities.items() if value == 0}
+        curriculum = raw.get("curriculum") or []
+        if not isinstance(curriculum, list) or any(not isinstance(stage, dict) for stage in curriculum):
+            raise ConfigError("data.strategy.task.curriculum must be a list of stage mappings")
+        stage_specs: list[dict[str, Any]] = []
+        for index, stage in enumerate(curriculum):
+            stage_spec = dict(stage)
+            stage_level = str(stage_spec.get("level") or "")
+            if stage_level and stage_level not in {f"L{number}" for number in range(6)}:
+                raise ConfigError(f"data.strategy.task.curriculum[{index}].level must be L0 through L5")
+            stage_abilities = stage_spec.get("abilities") or {}
+            if not isinstance(stage_abilities, dict):
+                raise ConfigError(f"data.strategy.task.curriculum[{index}].abilities must be a mapping")
+            for name, value in stage_abilities.items():
+                number = float(value)
+                if not 0 <= number <= 1:
+                    raise ConfigError(
+                        f"data.strategy.task.curriculum[{index}].abilities.{name} must be within [0, 1]"
+                    )
+                if name in task_exclusions and number > 0:
+                    raise ConfigError(
+                        f"data.strategy.task.curriculum[{index}].abilities.{name} conflicts "
+                        "with a task-level zero target"
+                    )
+            stage_spec["abilities"] = {
+                **{name: 0.0 for name in sorted(task_exclusions)},
+                **{str(name): float(value) for name, value in stage_abilities.items()},
+            }
+            stage_specs.append(stage_spec)
+        level = str(raw.get("level") or "")
+        if level and level not in {f"L{number}" for number in range(6)}:
+            raise ConfigError("data.strategy.task.level must be L0 through L5")
         return TaskSpec(
             id=str(raw.get("id") or "task"),
             ability_priorities=priorities,
             count=int(raw.get("count", 0) or 0),
             notes=str(raw.get("notes") or ""),
             datasets=datasets,
+            description=str(raw.get("description") or ""),
+            level=str(raw.get("level") or ""),
+            curriculum=stage_specs,
         )
 
     def _catalog_datasets(self) -> list[DatasetSpec]:
@@ -514,7 +579,7 @@ class DataStrategyPlanner(Component):
                 else "using the whole registry"
             )
         preset = dict(self.task.ability_priorities) if self.task else {}
-        if not preset:
+        if self.task is None or not self.task.ability_priorities:
             preset = preset_from_datasets(candidates)
         deficits = self._deficits(defects)
         pending = sorted(
@@ -527,17 +592,34 @@ class DataStrategyPlanner(Component):
             notes.append(
                 f"pending capabilities keep at least {self.pending_priority}: {', '.join(pending)}"
             )
-        target = adjust_target_distribution(
-            preset,
-            deficits,
-            step=self.step,
-            min_share=self.min_share,
-            max_shift=self.max_shift,
-        )
+        if self.task is not None and self.task.ability_priorities and not any(
+            value > 0 for value in self.task.ability_priorities.values()
+        ):
+            excluded = dict(self.task.ability_priorities)
+            target = TargetDistributionPlan(
+                initial=excluded,
+                distribution=excluded,
+                deficits={},
+                source="task",
+                notes=["task profile has exclusions but no positive target abilities"],
+            )
+        else:
+            target = adjust_target_distribution(
+                preset,
+                deficits,
+                step=self.step,
+                min_share=self.min_share,
+                max_shift=self.max_shift,
+            )
         target.notes.extend(notes)
         count = self._count()
-        if not target.distribution or count <= 0:
+        has_positive_target = any(value > 0 for value in target.distribution.values())
+        if not has_positive_target or count <= 0:
             selection = select_datasets([], target.distribution, 0)
+            if not has_positive_target:
+                reason = "task has exclusions but no positive target abilities"
+            else:
+                reason = "empty data budget"
             review = StrategyReview(
                 accepted=False,
                 gap=float(sum(target.distribution.values())),
@@ -545,7 +627,7 @@ class DataStrategyPlanner(Component):
                 gap_tolerance=self.gap_tolerance,
                 longtail_gap_tolerance=self.longtail_gap_tolerance,
                 deficits=dict(target.distribution),
-                reason="no target distribution" if not target.distribution else "empty data budget",
+                reason=reason,
             )
         else:
             selection, review = refine_strategy(
@@ -583,6 +665,8 @@ class DataStrategyPlanner(Component):
             review=review,
             count=count,
             task_id=self.task.id if self.task else "",
+            task_level=self.task.level if self.task else "",
+            task_curriculum=list(self.task.curriculum) if self.task else [],
             notes=notes,
         )
 

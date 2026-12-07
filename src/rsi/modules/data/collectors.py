@@ -481,7 +481,10 @@ class DatasetLibraryCollector(DataCollector):
         if not distribution or plan is None:
             return None
         dataset_requests = [item for item in plan.requests if item.kind == request.kind]
-        if len(dataset_requests) <= 1:
+        if not dataset_requests:
+            return None
+        explicit_exclusions = any(float(value) == 0.0 for value in distribution.values())
+        if len(dataset_requests) == 1 and not explicit_exclusions:
             return None
         cached = getattr(context, "dataset_selection", None)
         if cached is None:

@@ -7,6 +7,8 @@
 #   datasets   candidates from configs/datasets.yaml
 tasks:
   reasoning:
+    description: train core quantitative, algorithmic and scientific reasoning
+    level: L3
     abilities:
       math.reasoning: 0.4
       code.problem_solving: 0.2
@@ -22,8 +24,20 @@ tasks:
       - logic_synlogic
       - stem_drsci
       - if_nemotron
+    curriculum:
+      - id: level_1
+        level: L1
+        abilities: {instruction.following: 0.15, logic.reasoning: 0.25}
+      - id: level_2
+        level: L2
+        abilities: {math.reasoning: 0.45, logic.reasoning: 0.25, instruction.following: 0.1}
+      - id: level_3
+        level: L3
+        abilities: {math.reasoning: 0.45, code.problem_solving: 0.3, stem.reasoning: 0.25}
 
   agentic:
+    description: train tool-use, state tracking and multi-step agent behavior
+    level: L3
     abilities:
       agentic.single_turn_tool_call: 0.15
       agentic.multi_turn_stateful_tool_use: 0.15
@@ -49,3 +63,115 @@ tasks:
       - search_r1
       - reasoning_math
       - code_exec
+    curriculum:
+      - id: level_0
+        level: L0
+        abilities: {agentic.single_turn_tool_call: 0.55, agentic.parallel_tool_calls: 0.15}
+      - id: level_1
+        level: L1
+        abilities: {agentic.single_turn_tool_call: 0.2, agentic.multi_turn_stateful_tool_use: 0.25, agentic.parallel_tool_calls: 0.15, agentic.tool_irrelevance: 0.1}
+      - id: level_2
+        level: L2
+        abilities: {agentic.clarify_when_under_specified: 0.2, agentic.math_code_reasoning: 0.15, agentic.code_from_tests: 0.15, agent.failure_recovery: 0.15}
+      - id: level_3
+        level: L3
+        abilities: {agentic.multi_domain_state_ops: 0.2, agentic.search_qa: 0.2, agent.policy_compliance: 0.2}
+
+  reasoning_only:
+    description: train reasoning while explicitly excluding tool-use and agentic abilities
+    level: L3
+    abilities:
+      math.reasoning: 0.45
+      code.problem_solving: 0.25
+      logic.reasoning: 0.2
+      stem.reasoning: 0.1
+      agentic.single_turn_tool_call: 0
+      agentic.multi_turn_stateful_tool_use: 0
+      agentic.interleaved_user_turns: 0
+      agentic.clarify_when_under_specified: 0
+      agentic.tool_irrelevance: 0
+      agentic.parallel_tool_calls: 0
+      agentic.multi_domain_state_ops: 0
+      agentic.search_qa: 0
+      agentic.math_code_reasoning: 0
+      agentic.code_from_tests: 0
+    datasets:
+      - math_word_problems
+      - math_dapo
+      - math_bigmath
+      - code_deepcoder
+      - code_codecontests
+      - logic_synlogic
+      - stem_drsci
+    curriculum:
+      - id: level_1
+        level: L1
+        abilities:
+          math.reasoning: 0
+          code.problem_solving: 0
+          logic.reasoning: 0.5
+          stem.reasoning: 0
+          instruction.following: 0.2
+      - id: level_2
+        level: L2
+        abilities:
+          math.reasoning: 0.6
+          logic.reasoning: 0.3
+          code.problem_solving: 0
+          stem.reasoning: 0
+          instruction.following: 0
+      - id: level_3
+        level: L3
+        abilities:
+          math.reasoning: 0.45
+          code.problem_solving: 0.35
+          stem.reasoning: 0.2
+          logic.reasoning: 0
+          instruction.following: 0
+
+  coding:
+    description: train repository exploration, testing and software repair
+    level: L4
+    abilities:
+      code.debugging: 0.5
+      code.problem_solving: 0.5
+    datasets:
+      - code_debugging
+      - code_deepcoder
+      - code_codecontests
+      - code_apps
+    curriculum:
+      - id: level_1
+        level: L1
+        abilities: {code.basic_command: 0.5, instruction.following: 0.2}
+      - id: level_2
+        level: L2
+        abilities: {code.repository_exploration: 0.4, code.test_authoring: 0.3, code.debugging: 0.3}
+      - id: level_3
+        level: L3
+        abilities: {code.debugging: 0.4, code.problem_solving: 0.4, code.test_authoring: 0.2}
+      - id: level_4
+        level: L4
+        abilities: {code.feature_implementation: 0.5, code.repository_exploration: 0.25, code.test_authoring: 0.25}
+
+  research:
+    description: train retrieval, evidence handling and research report synthesis
+    level: L4
+    abilities: {agentic.search_qa: 1.0}
+    datasets:
+      - search_r1
+      - asearcher
+      - a2search
+    curriculum:
+      - id: level_1
+        level: L1
+        abilities: {search.single_hop: 0.7, instruction.following: 0.1}
+      - id: level_2
+        level: L2
+        abilities: {search.query_rewriting: 0.45, search.search_decision: 0.25, search.single_hop: 0.2}
+      - id: level_3
+        level: L3
+        abilities: {search.multi_hop: 0.45, search.citation_faithfulness: 0.25, search.efficiency: 0.15}
+      - id: level_4
+        level: L4
+        abilities: {research.context_management: 0.45, research.report_synthesis: 0.35, search.citation_faithfulness: 0.2}

@@ -513,6 +513,10 @@ def _apply_task_preset(config: Config, spec: str) -> dict[str, float]:
     presets = raw.get("tasks") or {}
     abilities: dict[str, float] = {}
     datasets: list[str] = []
+    descriptions: list[str] = []
+    notes: list[str] = []
+    levels: set[str] = set()
+    curriculum: list[dict[str, Any]] = []
     for name in names:
         preset = presets.get(name)
         if not isinstance(preset, dict):
@@ -520,14 +524,36 @@ def _apply_task_preset(config: Config, spec: str) -> dict[str, float]:
             raise ConfigError(f"Unknown task preset {name!r}; available: {available}")
         for ability, weight in (preset.get("abilities") or {}).items():
             key = str(ability)
-            abilities[key] = max(abilities.get(key, 0.0), float(weight))
+            value = float(weight)
+            abilities[key] = max(abilities[key], value) if key in abilities else value
         for dataset in preset.get("datasets") or []:
             if str(dataset) not in datasets:
                 datasets.append(str(dataset))
+        if preset.get("description"):
+            descriptions.append(str(preset["description"]))
+        if preset.get("notes"):
+            notes.append(str(preset["notes"]))
+        if preset.get("level"):
+            levels.add(str(preset["level"]))
+        stages = preset.get("curriculum") or []
+        if isinstance(stages, list):
+            curriculum.extend(
+                {**stage, "id": f"{name}/{stage.get('id', index)}", "task": name}
+                for index, stage in enumerate(stages)
+                if isinstance(stage, dict)
+            )
     config.set("data.strategy.enabled", True)
     config.set(
         "data.strategy.task",
-        {"id": spec, "abilities": abilities, "datasets": datasets},
+        {
+            "id": spec,
+            "abilities": abilities,
+            "datasets": datasets,
+            "description": " / ".join(descriptions),
+            "notes": " / ".join(notes),
+            "level": next(iter(sorted(levels))) if len(levels) == 1 else "",
+            "curriculum": curriculum,
+        },
     )
     return abilities
 
@@ -568,7 +594,8 @@ def _warn_unmeasured_abilities(config: Config, abilities: dict[str, float]) -> N
         for value in config.get_list(path, []):
             if str(value) not in names:
                 names.append(str(value))
-    if not names or not abilities:
+    target_abilities = {name for name, value in abilities.items() if float(value) > 0}
+    if not names or not target_abilities:
         return
     covered: set[str] = set()
     unresolved: list[str] = []
@@ -578,12 +605,12 @@ def _warn_unmeasured_abilities(config: Config, abilities: dict[str, float]) -> N
             covered |= found
         else:
             unresolved.append(name)
-    missing = sorted(set(abilities) - covered)
+    missing = sorted(target_abilities - covered)
     if not missing:
         return
     detail = f"; coverage unknown for {', '.join(unresolved)}" if unresolved else ""
     print(
-        f"warning: {len(missing)}/{len(abilities)} task abilities are not measured by "
+        f"warning: {len(missing)}/{len(target_abilities)} task abilities are not measured by "
         f"benchmarks {names}{detail}: {', '.join(missing)}",
         file=sys.stderr,
     )

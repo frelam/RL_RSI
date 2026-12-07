@@ -159,16 +159,16 @@ def select_datasets(
     diversity_threshold: float = 0.05,
     diversity_floor: float = 0.01,
 ) -> DatasetSelection:
-    """Fit dataset proportions to a target ability distribution with LP/MILP.
+    """Fit dataset proportions to the declared target abilities with LP/MILP.
 
-    Coverage scores estimate each dataset's composition over the requested
-    abilities plus one aggregate ``__other__`` dimension for all unrequested
-    abilities. The first stage minimizes the worst relative long-tail shortfall.
-    The second minimizes asymmetric relative L1 error, with larger penalties for
-    under-covering long-tail abilities and for displacing targets with ``__other__``.
-    ``count`` is the required sample total; ``max_datasets`` adds binary variables.
-    With a positive ``diversity_weight``, catalog abilities outside the target
-    that reach ``diversity_floor`` of the batch also enter the objective.
+    Positive target weights are normalized into the desired distribution.
+    Explicit zero-weight abilities are retained as exclusion targets. Coverage
+    is normalized over declared target abilities only, so undeclared abilities
+    do not dilute or otherwise constrain the fit. The first stage minimizes the
+    worst relative long-tail shortfall. The second minimizes asymmetric relative
+    L1 error. ``count`` is the required sample total; ``max_datasets`` adds
+    binary variables. A positive ``diversity_weight`` remains an explicit opt-in
+    bonus for abilities outside the target.
     """
     if count < 0:
         raise ValueError("dataset sample count must be non-negative")
@@ -190,58 +190,63 @@ def select_datasets(
     if not 0 <= diversity_floor <= 1:
         raise ValueError("diversity_floor must be within [0, 1]")
 
-    requested = {
-        key: value
-        for key, value in (
-            (key, _unit(value, f"priority.{key}")) for key, value in priorities.items()
-        )
-        if value > 0
+    declared = {
+        str(key): _unit(value, f"priority.{key}")
+        for key, value in priorities.items()
     }
+    requested = {key: value for key, value in declared.items() if value > 0}
+    excluded = sorted(key for key, value in declared.items() if value == 0)
+    capabilities = sorted(declared)
+    target_shares = _normalized_shares(requested)
+    reported_target = {name: target_shares.get(name, 0.0) for name in capabilities}
     # A file-backed dataset without local rows is declared only; it cannot serve a request.
     available = [item for item in datasets if dataset_available(item)]
     candidates = [
-        item for item in available if any(item.abilities.get(ability, 0.0) > 0 for ability in requested)
+        item
+        for item in available
+        if any(item.abilities.get(ability, 0.0) > 0 for ability in requested)
+        and not any(item.abilities.get(ability, 0.0) > 0 for ability in excluded)
     ]
     if count == 0 or not requested or not candidates:
-        target_shares = _normalized_shares(requested)
         return DatasetSelection(
             datasets=[],
             ratios={},
             uncovered=sorted(requested),
             stats={
-                "target_distribution": target_shares,
-                "actual_distribution": dict.fromkeys(requested, 0.0),
+                "target_distribution": reported_target,
+                "actual_distribution": dict.fromkeys(capabilities, 0.0),
                 "gap": float(sum(target_shares.values())),
                 "longtail_gap": 0.0,
+                "excluded_capabilities": excluded,
+                "excluded_distribution": dict.fromkeys(excluded, 0.0),
+                "excluded_gap": 0.0,
                 "diversity": {"score": 0.0, "covered": [], "available": []},
                 "composition_estimated_from_coverage": True,
             },
         )
 
-    capabilities = sorted(requested) + ["__other__"]
-    target = np.array([requested[name] for name in capabilities[:-1]] + [0.0], dtype=float)
-    target /= target.sum()
+    target = np.array([target_shares.get(name, 0.0) for name in capabilities], dtype=float)
     coverage = np.zeros((len(candidates), len(capabilities)))
     dataset_totals: list[float] = []
     for dataset_index, item in enumerate(candidates):
-        total_coverage = sum(max(0.0, value) for value in item.abilities.values())
-        dataset_totals.append(total_coverage)
-        for capability_index, name in enumerate(capabilities[:-1]):
-            coverage[dataset_index, capability_index] = max(0.0, item.abilities.get(name, 0.0)) / total_coverage
-        coverage[dataset_index, -1] = max(0.0, 1.0 - coverage[dataset_index, :-1].sum())
+        dataset_totals.append(sum(max(0.0, value) for value in item.abilities.values()))
+        target_total = sum(max(0.0, item.abilities.get(name, 0.0)) for name in capabilities)
+        for capability_index, name in enumerate(capabilities):
+            if target_total > 0:
+                coverage[dataset_index, capability_index] = (
+                    max(0.0, item.abilities.get(name, 0.0)) / target_total
+                )
     other_abilities = [] if diversity_weight <= 0 else sorted(
         {
             ability
             for item in candidates
             for ability, value in item.abilities.items()
-            if ability not in requested and value >= max(diversity_threshold, 1e-12)
+            if ability not in declared and value >= max(diversity_threshold, 1e-12)
         }
     )
     diversity_enabled = diversity_weight > 0 and bool(other_abilities)
     is_longtail = (target > 0) & (target <= longtail_threshold)
     scales = np.maximum(count * target, 1.0)
-    scales[-1] = float(count)
-
     dataset_count = len(candidates)
     capability_count = len(capabilities)
     z_index = dataset_count + 2 * capability_count
@@ -339,9 +344,8 @@ def select_datasets(
         objective[dataset_count + capability_index] = (
             under_weight * tail_multiplier / scales[capability_index]
         )
-        excess_weight = other_over_weight if capability_index == capability_count - 1 else over_weight
         objective[dataset_count + capability_count + capability_index] = (
-            excess_weight / scales[capability_index]
+            over_weight / scales[capability_index]
         )
     if diversity_enabled:
         objective[diversity_start:] = -diversity_weight / diversity_count
@@ -359,8 +363,10 @@ def select_datasets(
     actual = {name: float(actual_vector[index]) for index, name in enumerate(capabilities)}
     shortfall = np.maximum(target - actual_vector, 0.0)
     excess = np.maximum(actual_vector - target, 0.0)
-    gap = float(sum(shortfall[index] for index in range(len(requested))))
+    positive_target_indices = [index for index, name in enumerate(capabilities) if name in requested]
+    gap = float(sum(shortfall[index] for index in positive_target_indices))
     longtail_gap = float(sum(shortfall[index] for index in np.flatnonzero(is_longtail)))
+    excluded_distribution = {name: actual[name] for name in excluded}
     covered = [
         ability
         for index, ability in enumerate(other_abilities)
@@ -371,16 +377,21 @@ def select_datasets(
         datasets=selected,
         ratios=ratios,
         uncovered=[
-            name for index, name in enumerate(capabilities[:-1]) if actual_vector[index] <= 1e-8
+            name
+            for index, name in enumerate(capabilities)
+            if name in requested and actual_vector[index] <= 1e-8
         ],
         stats={
             "solver": "scipy.optimize.milp",
             "objective": float(result.fun),
             "sample_total": count,
-            "target_distribution": {name: float(target[index]) for index, name in enumerate(capabilities)},
+            "target_distribution": reported_target,
             "actual_distribution": actual,
             "shortfall": {name: float(shortfall[index]) for index, name in enumerate(capabilities)},
             "excess": {name: float(excess[index]) for index, name in enumerate(capabilities)},
+            "excluded_capabilities": excluded,
+            "excluded_distribution": excluded_distribution,
+            "excluded_gap": float(sum(excluded_distribution.values())),
             "gap": gap,
             "longtail_gap": longtail_gap,
             "diversity": {

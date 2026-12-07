@@ -203,6 +203,10 @@ class TaskSpec:
     notes: str = ""
     #: Datasets that seed the first-round candidate set of the data strategy.
     datasets: list[str] = field(default_factory=list)
+    description: str = ""
+    level: str = ""
+    #: Reserved task-local learning stages. The current planner stores but does not execute them.
+    curriculum: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass

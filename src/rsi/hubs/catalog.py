@@ -28,6 +28,8 @@ class CapabilityCatalog:
             "verifier": {"type": "rule", "name": "contains"},
             "seeds": [],
             "description": "",
+            "level": "",
+            "relationships": {"mutually_exclusive": [], "synergistic": []},
         }
         self._caps: dict[str, dict[str, Any]] = {}
         self._load()
@@ -50,6 +52,15 @@ class CapabilityCatalog:
                 raise ConfigError(f"Capability {name!r} must be a mapping")
             merged = copy.deepcopy(self._defaults)
             merged.update(spec)
+            level = str(merged.get("level") or "")
+            if level and level not in {f"L{number}" for number in range(6)}:
+                raise ConfigError(f"Capability {name!r} level must be L0 through L5")
+            relationships = merged.get("relationships") or {}
+            if not isinstance(relationships, dict):
+                raise ConfigError(f"Capability {name!r} relationships must be a mapping")
+            for relation in ("mutually_exclusive", "synergistic"):
+                if not isinstance(relationships.get(relation, []), list):
+                    raise ConfigError(f"Capability {name!r} relationship {relation!r} must be a list")
             merged["name"] = str(name)
             self._caps[str(name)] = merged
 
@@ -95,6 +106,18 @@ class CapabilityCatalog:
     def benchmark_filters(self, capability: str) -> list[dict[str, Any]]:
         value = self.get(capability).get("benchmark") or []
         return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
+
+    def level(self, capability: str) -> str:
+        return str(self.get(capability).get("level") or "")
+
+    def relationships(self, capability: str) -> dict[str, list[str]]:
+        value = self.get(capability).get("relationships") or {}
+        if not isinstance(value, dict):
+            return {"mutually_exclusive": [], "synergistic": []}
+        return {
+            "mutually_exclusive": [str(name) for name in value.get("mutually_exclusive", [])],
+            "synergistic": [str(name) for name in value.get("synergistic", [])],
+        }
 
 
 class BenchmarkCatalog:

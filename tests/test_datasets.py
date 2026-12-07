@@ -55,7 +55,7 @@ class DatasetTests(unittest.TestCase):
         self.assertAlmostEqual(selection.stats["actual_distribution"]["head"], 0.8)
         self.assertAlmostEqual(selection.stats["actual_distribution"]["tail"], 0.2)
 
-    def test_sparse_target_penalizes_aggregate_unspecified_coverage(self) -> None:
+    def test_unspecified_coverage_does_not_change_target_fit(self) -> None:
         unspecified = {f"extra_{index}": 0.001 for index in range(900)}
         datasets = [
             DatasetSpec("focused", "synthetic", abilities={"target": 1.0}, priority=0.5),
@@ -66,10 +66,25 @@ class DatasetTests(unittest.TestCase):
 
         selection = select_datasets(datasets, {"target": 1.0}, 100)
 
-        self.assertEqual([item.name for item in selection.datasets], ["focused"])
+        self.assertEqual([item.name for item in selection.datasets], ["diluted"])
         self.assertEqual(selection.stats["actual_distribution"]["target"], 1.0)
-        self.assertEqual(selection.stats["actual_distribution"]["__other__"], 0.0)
+        self.assertNotIn("__other__", selection.stats["actual_distribution"])
         self.assertEqual(selection.uncovered, [])
+
+    def test_explicit_zero_target_avoids_declared_excluded_coverage(self) -> None:
+        datasets = [
+            DatasetSpec("focused", "synthetic", abilities={"reasoning": 1.0}, priority=0.4),
+            DatasetSpec(
+                "mixed", "synthetic", abilities={"reasoning": 0.8, "agentic": 0.2}, priority=1.0
+            ),
+        ]
+
+        unconstrained = select_datasets(datasets, {"reasoning": 1.0}, 100)
+        excluded = select_datasets(datasets, {"reasoning": 1.0, "agentic": 0.0}, 100)
+
+        self.assertEqual([item.name for item in unconstrained.datasets], ["mixed"])
+        self.assertEqual([item.name for item in excluded.datasets], ["focused"])
+        self.assertEqual(excluded.stats["excluded_distribution"]["agentic"], 0.0)
 
     def test_longtail_shortfall_is_protected_before_head_coverage(self) -> None:
         datasets = [

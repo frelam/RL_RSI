@@ -201,12 +201,12 @@ data:
       pending_priority: 0.25    # floor for capabilities carried over by validation
     optimize:
       max_datasets: 4
-      diversity_weight: 0.1     # gamma in the gap + gamma * (1 - diversity) trade-off
+      diversity_weight: 0.0     # optional bonus for abilities outside the declared target
       diversity_threshold: 0.05 # dataset coverage needed to count an ability
       diversity_floor: 0.01     # batch share a covered extra ability must reach
       under_weight: 4.0
       over_weight: 1.0
-      other_over_weight: 1.0
+      other_over_weight: 1.0    # retained for compatibility; undeclared abilities are not fitted
       longtail_threshold: 0.1
       longtail_under_weight: 8.0
       readiness_weight: 0.01

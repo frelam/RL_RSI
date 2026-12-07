@@ -2,6 +2,21 @@
 
 The `dataset_library` collector picks registered datasets for a data request and splits the request count between them. This document gives the distribution-matching model and the rounding rules that follow. See [the dataset registry and collector](dataset_library.md) for the fields and loaders.
 
+## Capability levels and task stages
+
+Capability catalog entries may declare an `L0`–`L5` `level` and reserved `relationships` lists named `mutually_exclusive` and `synergistic`. These fields describe expected task complexity and useful or conflicting capability associations. They are metadata for planning and analysis. They do not currently alter dataset selection.
+
+Task presets may declare a top-level `level` and an ordered `curriculum` of stages. Each stage has an ID, level and ability profile. Stage abilities use the same target semantics as the task profile. List a capability with value `0` when that stage must exclude it. A task-level zero exclusion is inherited by every stage, and a stage cannot turn that task-wide exclusion back on. The current planner preserves these fields in `TaskSpec` and the data-strategy summary. A future trainer can use the stage profiles to progress from foundational abilities to the whole task after each stage meets its evaluation criterion.
+
+| Level | Scope | Example promotion signal |
+| --- | --- | --- |
+| L0 | Single atomic action | Format and argument accuracy approaches saturation. |
+| L1 | Simple combinations | Stable success on straightforward multi-step tasks. |
+| L2 | Strategy and recovery | Success persists with distractors or tool errors. |
+| L3 | Complete single-domain task | Pass rate reaches a chosen operating range, such as 10%–70%. |
+| L4 | Long tasks or multiple constraints | Success remains stable over longer trajectories. |
+| L5 | Open-ended autonomous work | Small training mixture, with emphasis on evaluation. |
+
 ## Target distribution adjustment
 
 A task starts with preset ability shares $\pi^{(0)}_a$ (`TaskSpec.ability_priorities`, normalized). Merged chapter-1 findings give deficits $d$ with severity $s_d$. The planner sorts the preset abilities by share and the deficits by severity, then moves mass to each deficit:
@@ -18,25 +33,25 @@ Candidate datasets follow the round chain: round 0 uses `TaskSpec.datasets`, lat
 
 ## Coverage and target distributions
 
-Let $A$ be the requested abilities, with nonnegative priorities $p_a$, and let dataset $i$ cover ability $a$ with $c_{ia} \in [0,1]$. The target share is $\pi_a = p_a / \sum_b p_b$. Coverage scores are not observed row frequencies, so the selector explicitly estimates each dataset's composition by normalizing its scores over all registered abilities:
+Let $A$ be the explicitly declared task abilities, with nonnegative priorities $p_a$, and let dataset $i$ cover ability $a$ with $c_{ia} \in [0,1]$. Positive priorities define target shares $\pi_a = p_a / \sum_{b:p_b>0}p_b$. Coverage scores are not observed row frequencies, so the selector estimates each dataset's composition only over the declared abilities:
 
 $$
-r_{ia} = \frac{c_{ia}}{\sum_b c_{ib}}.
+r_{ia} = \frac{c_{ia}}{\sum_{b\in A} c_{ib}}.
 $$
 
-The catalog may contain thousands of abilities while a request names only a few. The optimizer therefore keeps only the requested columns and aggregates every unrequested ability into one `__other__` column, with $r_{i,other}=1-\sum_{a\in A}r_{ia}$ and $\pi_{other}=0$. Individual unspecified abilities remain unconstrained, but their aggregate excess is penalized because it displaces the requested distribution. This aggregation keeps the model at $|A|+1$ ability columns rather than expanding the full catalog.
+Unlisted abilities are omitted from the fit. They neither dilute target shares nor incur an aggregate `__other__` penalty. An explicitly listed ability with priority zero is an exclusion. Datasets with positive declared coverage for any such ability are not eligible for the mix. This lets a task train reasoning while excluding agentic data by listing the agentic capabilities it wants to avoid with value `0`. An unavailable positive target remains a reported shortfall.
 
 The estimate can be replaced by sample-level ability statistics without changing the optimization model. When a plan contains several dataset requests, the collector solves one joint selection over the plan's `target_distribution` and reuses those ratios per request, keeping only the selected sources that cover that request's capability. A single dataset request falls back to its own capability priority.
 
 ## Two-stage distribution optimization
 
-For a required sample total $N$, let $x_i \ge 0$ be the planned rows from dataset $i$, with $\sum_i x_i = N$. Using exactly $N$ rows is sufficient because a larger solution can be scaled back to $N$ without changing its distribution. The resulting ability mass is $y_a = \sum_i r_{ia}x_i$. Nonnegative variables $u_a$ and $o_a$ measure shortfall and excess:
+For a required sample total $N$, let $x_i \ge 0$ be the planned rows from eligible dataset $i$, with $\sum_i x_i = N$. Using exactly $N$ rows is sufficient because a larger solution can be scaled back to $N$ without changing its distribution. The resulting declared-ability mass is $y_a = \sum_i r_{ia}x_i$. Nonnegative variables $u_a$ and $o_a$ measure shortfall and excess:
 
 $$
 y_a + u_a - o_a = N\pi_a.
 $$
 
-An explicitly requested ability is long-tail when $\pi_a \le 0.1$. Its relative shortfall scale is $s_a = \max(N\pi_a, 1)$; `__other__` is never long-tail and uses $s_{other}=N$. The first LP/MILP minimizes $z$ subject to $u_a/s_a \le z$ for every long-tail ability. This protects the worst long-tail ability before considering the aggregate fit.
+An explicitly requested positive ability is long-tail when $\pi_a \le 0.1$. Its relative shortfall scale is $s_a = \max(N\pi_a, 1)$. The first LP/MILP minimizes $z$ subject to $u_a/s_a \le z$ for every long-tail ability. This protects the worst long-tail ability before considering the aggregate fit.
 
 The second stage preserves the optimal $z$ up to a $10^{-6}$ numerical tolerance and minimizes
 
@@ -65,7 +80,7 @@ $$
 \text{distribution error} + \gamma\left(1 - \frac{1}{|O|}\sum_{a\in O}d_a\right),
 $$
 
-where the distribution error is the asymmetric under/over-coverage term from the previous section and $\gamma$ is `diversity_weight`. $\gamma=0$ removes the diversity term. The aggregate `__other__` excess is still penalized, so diversity trades against covering target abilities rather than overwhelming them.
+where the distribution error is the asymmetric under/over-coverage term from the previous section and $\gamma$ is `diversity_weight`. The default is zero, so abilities outside the declared target do not influence selection. A positive value opts into an additional diversity bonus for unlisted abilities.
 
 ## Review and rework
 
@@ -134,7 +149,7 @@ rows, capped by `max_samples` and by the rows found in the last `recent_rounds` 
 | `abilities` (per dataset) | `0.3` to `1.0` | Coverage scores $c_{ia}$, normalized into estimated composition. |
 | `max_datasets` | `4` | Maximum number of sources in the MILP. |
 | `data.strategy.target.step`, `min_share`, `max_shift` | `0.05`, `0.01`, `0.35` | Target adjustment: share per deficit, donor floor, total moved mass. |
-| `data.strategy.optimize.diversity_weight`, `diversity_threshold`, `diversity_floor` | `0.1`, `0.05`, `0.01` | Diversity trade-off $\gamma$, coverage needed to count an ability, minimum batch share per covered ability. |
+| `data.strategy.optimize.diversity_weight`, `diversity_threshold`, `diversity_floor` | `0.0`, `0.05`, `0.01` | Optional diversity bonus $\gamma$, coverage needed to count an ability, minimum batch share per covered ability. |
 | `data.strategy.review.gap_tolerance`, `longtail_gap_tolerance` | `0.05`, `0.01` | Accepted target shortfall, ordinary and long-tail. |
 | `data.strategy.review.max_rework`, `add_per_round`, `impact_weight` | `2`, `2`, `1.0` | Add-and-reoptimize cycles, datasets added per cycle, collateral-coverage penalty. |
 | `data.strategy.review.synthesize`, `collector`, `synthesis_max` | `true`, `text`, `128` | LLM fallback for uncovered deficits, its collector, and its row cap. |
