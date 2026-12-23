@@ -140,3 +140,19 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [configs/datasets.yaml
 
 - if has deploy service, use the new base checkpoint to deploy the inference endpoint.
 
+## 5. Reject sampling, self-disllition and finetuning
+- Check if need RFT based on some rules:
+   - The entropy can not decrease in recent steps.
+   - Some problem be solved well(pass@1 and pass@4 both high), but some can not be solved at all(pass@1 and pass@4 are 0)
+- Reject sampling following the below step:
+   - Sample the training dataset with n=16, and filter the trajectory
+     - score the trajectory with the training reward in decend order.
+     - keep top-k trajectory based on the prompt success rate. If success rate is P,  e.g. k = e^(-P / a), a is a scale parameter.
+     - If some prompt are all wrong with 16 samples, try another 16. And repeate for N times.
+     - Finally If still some prompt has no correct samples, use other model to rewrite the trajectory.
+   - Use a audit judge model to filter the collected correct trajectory
+     - Define some rules. e.g.
+       - reasoning process correct ?
+       - harm?
+   - Finally get a high quality SFT dataset.
+- Do the SFT to train the model.
