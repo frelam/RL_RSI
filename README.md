@@ -58,7 +58,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [configs/datasets.yaml
   - **Detect failures.** Algorithmic analyzers first:
     - `rule`: low-scoring capabilities below the baseline.
     - `missing_capability`: capabilities that no passing benchmark covers, judged against same-size open-model references. See [missing capability analyzer](docs/capability_analysis.md#missing-capability-analyzer).
-    - LLM analyzers only for what rules cannot judge: bad-case review, trajectory priorities, and an optional deep dive.
+    - `Auditor`：LLM analyzers only for what rules cannot judge: bad-case review, trajectory priorities, and an optional deep dive. See https://alignment.anthropic.com/training/evaluations/?utm_source=chatgpt.com#automated-auditing
   - **Merge and prioritize.** Merge findings, drop out-of-scope capabilities, and order by catalog priority. See [merging findings](docs/capability_decision_theory.md#merging-of-analyzer-findings) and [planning order](docs/capability_decision_theory.md#planning-order).
 
 ## 2. Determine a new data strategy to fix the model
