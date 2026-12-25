@@ -100,6 +100,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [configs/datasets.yaml
     - Start with the strict difficulty band and widen it by `relax_by` for up to `relax_max_steps` steps. Use the smallest widening that reaches the largest feasible mix, and fill quotas with strict samples first. All candidates must pass the upstream filter pipeline. If no feasible mix exists, training skips that dataset.
     - The JSONL builder may reduce the validation holdout to keep the training mix within tolerance. The dataset manifest records the target, selected, and training shares.
 - Run a short smoke check before a formal run. The offline mock example is in [the smoke-run guide](docs/smoke_run.md). For a real trainer, validate the config and run only a few optimizer steps to check reward examples, data selection, metric health, and basic infrastructure. Change one setting at a time; use the observed training mix before deciding whether to adjust its target ratio.
+  - check pearson with few step. check routing replay will help? check zero-diff?
 - Formal Run.
 - Use a staged training schedule.
   - Start with conservative batch and rollout sizes to validate reward behavior and learn a useful reward landscape. Increase scale only when metrics indicate stable learning and additional gradient averaging is valuable. See [training strategy](docs/training_strategy.md).
