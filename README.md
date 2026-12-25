@@ -69,11 +69,18 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [configs/datasets.yaml
   - Synthetic data
 
 - Determine the next data strategy
-  - **Adjust the target distribution.** Base on the missing capabilities, adjust target capabilities distribution. See [target adjustment](docs/dataset_selection_theory.md#target-distribution-adjustment).
-  - **Optimize dataset selection and ratios.** Use algorithum to determine what datasets to use and their mixing ratio to fit target distribution. See [selection theory](docs/dataset_selection_theory.md#two-stage-distribution-optimization).
-  - **Review and rework.** Compare the estimate with the target; the long-tail gap has a tighter tolerance. If not meet the requirement:
-    - use algorithum to add a new dataset in the candidate datasets group, and go to 'optimize dataset selection' for a second time. See [review and rework](docs/dataset_selection_theory.md#review-and-rework).
-    - Perhaps by performing ablation experiments one by one, we can determine which data units are essential, and thus update the candidate dataset.
+  - Capability Coverage
+    - **Adjust the target distribution.** Base on the missing capabilities, adjust target capabilities distribution. See [target adjustment](docs/dataset_selection_theory.md#target-distribution-adjustment).
+    - **Optimize dataset selection and ratios.** Use algorithum to determine what datasets to use and their mixing ratio to fit target distribution. See [selection theory](docs/dataset_selection_theory.md#two-stage-distribution-optimization).
+    - **Review and rework.** Compare the estimate with the target; the long-tail gap has a tighter tolerance. If not meet the requirement:
+      - use algorithum to add a new dataset in the candidate datasets group, and go to 'optimize dataset selection' for a second time. See [review and rework](docs/dataset_selection_theory.md#review-and-rework).
+      - Perhaps by performing ablation experiments one by one, we can determine which data units are essential, and thus update the candidate dataset.
+    - Need SFT?
+      - use new data to sample many times(128 or more), to see if model is lack of some certain capability
+    - To see if change dataset work or Not ?
+      - some certain trajectory format. e.g not only some chat format, but narrative style.
+      - use agent to do some reasearch, to find the correct solution.
+      - May be improve in pretrain stage? Do the CPT? e.g  lack of long context capability.
 
 - Materialize the dataset.  If every things go well, excute the dataset plan.  Download through the registry loaders, take each ratio's rows, then run the existing filters, difficulty grading, replay, mixing and builder to produce one dataset version.
   - Data/environment synthesis
